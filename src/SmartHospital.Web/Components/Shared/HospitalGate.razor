@@ -1,0 +1,38 @@
+@if (!Page.Ready)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else if (Page.Hospital is null)
+{
+    <MudAlert Severity="Severity.Info">No hospital is linked to your account for this area.</MudAlert>
+}
+else
+{
+    <PageHeader Title="@Title" Subtitle="@($"{Page.Hospital.Name} · {Page.Hospital.City}")">
+        @if (Page.MyHospitals.Count > 1)
+        {
+            <MudSelect T="int" Value="Page.Hospital.Id" ValueChanged="Page.SelectAsync" Label="Hospital"
+                       Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var hospital in Page.MyHospitals)
+                {
+                    <MudSelectItem T="int" Value="hospital.Id">@hospital.Name</MudSelectItem>
+                }
+            </MudSelect>
+        }
+        @Actions
+    </PageHeader>
+    @if (Page.Hospital.Status != HospitalStatus.Approved)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-4">
+            This hospital is @Page.Hospital.Status.ToString().ToLowerInvariant(). Patients cannot find it until the platform administrator approves it.
+        </MudAlert>
+    }
+    @ChildContent
+}
+
+@code {
+    [Parameter, EditorRequired] public HospitalPageBase Page { get; set; } = default!;
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? Actions { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

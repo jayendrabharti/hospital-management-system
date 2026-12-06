@@ -1,0 +1,50 @@
+@page "/hospitals/{Id:int}"
+@using SmartHospital.Application.Discovery
+@inject DiscoveryService Discovery
+
+@if (!loaded)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else if (view is null)
+{
+    <MudAlert Severity="Severity.Info">This hospital is not listed.</MudAlert>
+}
+else
+{
+    var h = view.Hospital;
+    <PageHeader Title="@h.Name" Subtitle="@($"{h.Address}, {h.City} · {h.Phone}")">
+        <RatingBadge Value="h.Rating" Count="h.RatingCount" />
+    </PageHeader>
+    <MudText Class="mb-4">@h.Description</MudText>
+    <MudGrid Class="mb-4">
+        <MudItem xs="6" md="3"><StatTile Label="Typical wait" Value="@Display.Minutes(h.AvgWaitMinutes)" Caption="Last 90 days" /></MudItem>
+        <MudItem xs="6" md="3"><StatTile Label="Doctors" Value="@h.Doctors.ToString()" /></MudItem>
+        <MudItem xs="6" md="3"><StatTile Label="Departments" Value="@h.Departments.Count.ToString()" /></MudItem>
+        <MudItem xs="6" md="3"><StatTile Label="Fees from" Value="@(h.LowestFee is { } fee ? Display.Money(fee) : "—")" /></MudItem>
+    </MudGrid>
+
+    <MudText Typo="Typo.h6" Class="mb-2">Doctors</MudText>
+    <MudGrid Class="mb-4">
+        @foreach (var card in view.Doctors)
+        {
+            <MudItem xs="12" sm="6" lg="4"><DoctorCardView Card="card" /></MudItem>
+        }
+    </MudGrid>
+
+    <MudText Typo="Typo.h6" Class="mb-2">Recent reviews</MudText>
+    <ReviewList Reviews="view.Reviews" />
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private HospitalProfileView? view;
+    private bool loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        view = await Discovery.GetHospitalAsync(Id);
+        loaded = true;
+    }
+}

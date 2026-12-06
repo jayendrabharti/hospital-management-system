@@ -1,0 +1,169 @@
+@inherits LiveComponentBase
+@using SmartHospital.Application.Ai
+@using SmartHospital.Application.Discovery
+@using SmartHospital.Application.Scheduling
+@inject RecommendationService Recommendations
+@inject AvailabilityService Availability
+@inject DiscoveryService Discovery
+
+@if (practices is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else if (practices.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">This doctor is not taking bookings at the moment.</MudAlert>
+}
+else
+{
+    <MudText Typo="Typo.h6">Suggested times</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+        Ranked by how soon it is, preferred time of day, ratings and expected waiting. You can pick any other time below.
+    </MudText>
+    @if (suggestions.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-4">No free slots in the next two weeks.</MudAlert>
+    }
+    <MudGrid Class="mb-6">
+        @for (var i = 0; i < suggestions.Count; i++)
+        {
+            var rank = i + 1;
+            var suggestion = suggestions[i];
+            var candidate = suggestion.Candidate;
+            <MudItem xs="12" sm="6" lg="3">
+                <MudCard Class="recommendation" Outlined="true">
+                    <MudCardContent>
+                        <MudText Typo="Typo.subtitle1"><b>@Display.When(candidate.LocalStart)</b></MudText>
+                        <MudText Typo="Typo.body2">@candidate.HospitalName</MudText>
+                        <ul class="pl-4 mt-2">
+                            @foreach (var reason in suggestion.Reasons.Take(3))
+                            {
+                                <li><MudText Typo="Typo.caption">@reason</MudText></li>
+                            }
+                        </ul>
+                    </MudCardContent>
+                    <MudCardActions>
+                        <MudButton Color="Color.Secondary"
+                                   Variant="@(IsSelected(candidate.Slot) ? Variant.Filled : Variant.Outlined)"
+                                   OnClick="() => PickAsync(candidate.Slot, rank)">
+                            @(IsSelected(candidate.Slot) ? "Selected" : "Choose")
+                        </MudButton>
+                    </MudCardActions>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+
+    <div class="d-flex flex-wrap align-center gap-3 mb-2">
+        <MudText Typo="Typo.h6">All free times</MudText>
+        <MudSpacer />
+        @if (practices.Count > 1)
+        {
+            <MudSelect T="int" Value="affiliationId" ValueChanged="ShowPracticeAsync" Label="Hospital" Dense="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:260px">
+                @foreach (var practice in practices)
+                {
+                    <MudSelectItem T="int" Value="practice.AffiliationId">@practice.HospitalName</MudSelectItem>
+                }
+            </MudSelect>
+        }
+        <MudButton Variant="Variant.Text" OnClick="() => ShiftAsync(-7)" Disabled="weekOffset == 0">Earlier</MudButton>
+        <MudButton Variant="Variant.Text" OnClick="() => ShiftAsync(7)" Disabled="weekOffset >= 49">Later</MudButton>
+    </div>
+    @if (byDay.Count == 0)
+    {
+        <MudText Class="mud-text-secondary">Nothing free between @Display.Day(WeekStart) and @Display.Day(WeekStart.AddDays(6)).</MudText>
+    }
+    @foreach (var day in byDay)
+    {
+        <MudText Typo="Typo.subtitle2" Class="mt-3 mb-1">@Display.Day(day.Key)</MudText>
+        <div class="slot-grid">
+            @foreach (var (slot, local) in day.Value)
+            {
+                <MudButton Size="Size.Small" Color="Color.Primary"
+                           Variant="@(IsSelected(slot) ? Variant.Filled : Variant.Outlined)"
+                           OnClick="() => PickAsync(slot, null)">
+                    @Display.Time(local)@(slot.Capacity > 1 ? $" · {slot.SeatsLeft} left" : "")
+                </MudButton>
+            }
+        </div>
+    }
+}
+
+@code {
+    public sealed record Choice(int AffiliationId, DateTime StartUtc, DateTime LocalStart, string HospitalName, int? Rank);
+
+    [Parameter, EditorRequired] public IReadOnlyList<int> AffiliationIds { get; set; } = [];
+    [Parameter] public int? PatientId { get; set; }
+    [Parameter] public int? ReplacingAppointmentId { get; set; }
+    [Parameter] public Choice? Selected { get; set; }
+    [Parameter] public EventCallback<Choice?> SelectedChanged { get; set; }
+
+    private List<DoctorCard>? practices;
+    private IReadOnlyList<SlotRecommendation> suggestions = [];
+    private SortedDictionary<DateOnly, List<(AvailableSlot, DateTime)>> byDay = [];
+    private int affiliationId;
+    private int weekOffset;
+    private string loadedFor = "";
+
+    private DoctorCard Practice => practices!.First(p => p.AffiliationId == affiliationId);
+    private DateOnly WeekStart => Availability.Today(Practice.TimeZoneId).AddDays(weekOffset);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = $"{string.Join(',', AffiliationIds)}|{PatientId}|{ReplacingAppointmentId}";
+        if (key == loadedFor) return;
+        loadedFor = key;
+
+        StopListening();
+        practices = await Discovery.GetCardsAsync(AffiliationIds.ToList());
+        if (practices.Count == 0) return;
+        affiliationId = practices[0].AffiliationId;
+        weekOffset = 0;
+        await ReloadAsync();
+        foreach (var hospitalId in practices.Select(p => p.HospitalId).Distinct())
+            Listen(Topics.Hospital(hospitalId), ReloadAsync, RealtimeEventType.SlotAvailabilityChanged);
+    }
+
+    public async Task ReloadAsync()
+    {
+        if (practices is not { Count: > 0 }) return;
+        suggestions = await Recommendations.RecommendAsync(new RecommendationQuery(
+            practices.Select(p => p.AffiliationId).ToList(), PatientId,
+            ReplacingAppointmentId: ReplacingAppointmentId, Top: 4));
+        await LoadWeekAsync();
+    }
+
+    private async Task LoadWeekAsync()
+    {
+        var practice = Practice;
+        var slots = await Availability.GetSlotsAsync(affiliationId, WeekStart, WeekStart.AddDays(6));
+        var zone = HospitalTime.Zone(practice.TimeZoneId);
+        byDay = new(slots
+            .Select(s => (Slot: s, Local: HospitalTime.ToLocal(s.StartUtc, zone)))
+            .GroupBy(s => DateOnly.FromDateTime(s.Local))
+            .ToDictionary(g => g.Key, g => g.Select(x => (x.Slot, x.Local)).ToList()));
+    }
+
+    private Task ShowPracticeAsync(int id)
+    {
+        affiliationId = id;
+        return LoadWeekAsync();
+    }
+
+    private Task ShiftAsync(int days)
+    {
+        weekOffset = Math.Max(0, weekOffset + days);
+        return LoadWeekAsync();
+    }
+
+    private bool IsSelected(AvailableSlot slot) =>
+        Selected is not null && Selected.AffiliationId == slot.AffiliationId && Selected.StartUtc == slot.StartUtc;
+
+    private Task PickAsync(AvailableSlot slot, int? rank)
+    {
+        var practice = practices!.First(p => p.AffiliationId == slot.AffiliationId);
+        return SelectedChanged.InvokeAsync(new Choice(slot.AffiliationId, slot.StartUtc,
+            HospitalTime.ToLocal(slot.StartUtc, practice.TimeZoneId), practice.HospitalName, rank));
+    }
+}

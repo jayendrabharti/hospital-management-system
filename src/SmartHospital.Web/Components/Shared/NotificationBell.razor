@@ -1,0 +1,61 @@
+@inherits LiveComponentBase
+@using SmartHospital.Application.Notifications
+@using SmartHospital.Domain.Operations
+@inject InboxService Inbox
+@inject AccessGuard Access
+@inject NavigationManager Navigation
+
+<MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" MaxHeight="420" Dense="true">
+    <ActivatorContent>
+        <MudBadge Content="unread" Visible="unread > 0" Color="Color.Error" Overlap="true" Class="mr-4">
+            <MudIconButton Icon="@Icons.Material.Filled.Notifications" Color="Color.Inherit"
+                           aria-label="@($"Notifications, {unread} unread")" />
+        </MudBadge>
+    </ActivatorContent>
+    <ChildContent>
+        <div class="notification-list">
+            @if (latest.Count == 0)
+            {
+                <MudText Class="pa-4 mud-text-secondary">No notifications yet.</MudText>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="MarkAllAsync" Class="mx-2">Mark all as read</MudButton>
+                @foreach (var item in latest)
+                {
+                    <MudMenuItem OnClick="() => Open(item)">
+                        <div class="notification @(item.IsRead ? "" : "unread")">
+                            <MudText Typo="Typo.subtitle2">@item.Title</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@item.Body</MudText>
+                        </div>
+                    </MudMenuItem>
+                }
+            }
+        </div>
+    </ChildContent>
+</MudMenu>
+
+@code {
+    private int unread;
+    private List<Notification> latest = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (await Access.FindUserAsync() is { } user)
+            Listen(Topics.User(user.UserId), LoadAsync, RealtimeEventType.NotificationReceived);
+    }
+
+    private async Task LoadAsync() => (unread, latest) = await Inbox.GetAsync(12);
+
+    private async Task MarkAllAsync()
+    {
+        await Inbox.MarkAllReadAsync();
+        await LoadAsync();
+    }
+
+    private void Open(Notification item)
+    {
+        if (item.Link is { } link) Navigation.NavigateTo(link);
+    }
+}

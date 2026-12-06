@@ -1,0 +1,28 @@
+@page "/admin/doctors/{AffiliationId:int}/schedule"
+@attribute [Authorize(Roles = Roles.HospitalAdmin)]
+@using SmartHospital.Application.Scheduling
+@using SmartHospital.Domain.Network
+@inject ScheduleService Schedules
+
+@if (affiliation is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else
+{
+    <PageHeader Title="@($"Schedule · {affiliation.Doctor.FullName}")" Subtitle="@affiliation.Hospital.Name">
+        <MudButton Href="/admin/doctors" Variant="Variant.Text">Back to doctors</MudButton>
+    </PageHeader>
+    <LeaveForm Affiliations="new[] { affiliation }" Changed="LoadAsync" />
+    <AffiliationSchedule Affiliation="affiliation" Changed="LoadAsync" />
+}
+
+@code {
+    [Parameter] public int AffiliationId { get; set; }
+
+    private DoctorAffiliation? affiliation;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync() => affiliation = await Schedules.GetAffiliationAsync(AffiliationId);
+}

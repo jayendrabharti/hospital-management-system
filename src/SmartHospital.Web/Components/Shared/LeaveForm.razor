@@ -1,0 +1,103 @@
+@using SmartHospital.Application.Scheduling
+@using SmartHospital.Domain.Network
+@inject ScheduleService Schedules
+@inject ISnackbar Snackbar
+
+<MudPaper Class="pa-4 mb-4">
+    <MudText Typo="Typo.h6">Add leave</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">Preview first to see which patients would be affected.</MudText>
+    @if (Affiliations.Count > 1)
+    {
+        <div class="d-flex flex-wrap gap-4">
+            @foreach (var a in Affiliations)
+            {
+                <MudCheckBox T="bool" Value="!excluded.Contains(a.Id)" ValueChanged="on => Toggle(a.Id, on)" Label="@a.Hospital.Name" />
+            }
+        </div>
+    }
+    <MudGrid Spacing="2" Class="align-center">
+        <MudItem xs="6" md="2"><DateField @bind-Value="from" Label="From" /></MudItem>
+        <MudItem xs="6" md="2"><DateField @bind-Value="to" Label="To" /></MudItem>
+        <MudItem xs="6" md="2"><TimeField @bind-Value="start" Label="From time (optional)" /></MudItem>
+        <MudItem xs="6" md="2"><TimeField @bind-Value="end" Label="To time (optional)" /></MudItem>
+        <MudItem xs="12" md="4"><MudTextField @bind-Value="reason" Label="Reason" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="300" /></MudItem>
+    </MudGrid>
+    <div class="d-flex gap-3 mt-2">
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="PreviewAsync">Preview impact</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="busy">Save leave</MudButton>
+    </div>
+    @if (previewed && affected.Count == 0)
+    {
+        <MudAlert Severity="Severity.Success" Class="mt-3">No bookings would be affected.</MudAlert>
+    }
+    <ImpactList Items="affected" Preview="previewed" />
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<DoctorAffiliation> Affiliations { get; set; } = [];
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private readonly HashSet<int> excluded = [];
+    private DateOnly? from = DateOnly.FromDateTime(DateTime.Today.AddDays(1));
+    private DateOnly? to = DateOnly.FromDateTime(DateTime.Today.AddDays(1));
+    private TimeOnly? start;
+    private TimeOnly? end;
+    private string? reason;
+    private bool previewed;
+    private bool busy;
+    private List<AffectedAppointment> affected = [];
+
+    private void Toggle(int id, bool on)
+    {
+        if (on) excluded.Remove(id);
+        else excluded.Add(id);
+        previewed = false;
+        affected = [];
+    }
+
+    private LeaveInput? Build()
+    {
+        if (from is null || to is null)
+        {
+            Snackbar.Add("Choose the dates.", Severity.Warning);
+            return null;
+        }
+
+        return new LeaveInput
+        {
+            AffiliationIds = Affiliations.Select(a => a.Id).Where(id => !excluded.Contains(id)).ToList(),
+            From = from.Value, To = to.Value, Start = start, End = end, Reason = reason,
+        };
+    }
+
+    private async Task PreviewAsync()
+    {
+        if (Build() is not { } input) return;
+        var result = await Schedules.PreviewLeaveAsync(input);
+        if (!result.Succeeded)
+        {
+            Snackbar.Add(result.Error!, Severity.Error);
+            return;
+        }
+
+        affected = result.Value;
+        previewed = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Build() is not { } input) return;
+        busy = true;
+        try
+        {
+            var result = await Schedules.AddLeaveAsync(input);
+            if (Snackbar.Report(result, "Leave saved."))
+            {
+                affected = result.Value;
+                previewed = false;
+                await Changed.InvokeAsync();
+            }
+        }
+        finally { busy = false; }
+    }
+}

@@ -1,0 +1,14 @@
+<MudPaper Class="stat-tile" Elevation="1">
+    <MudText Typo="Typo.overline" Class="mud-text-secondary">@Label</MudText>
+    <MudText Typo="Typo.h4" Class="stat-value">@Value</MudText>
+    @if (!string.IsNullOrEmpty(Caption))
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">@Caption</MudText>
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    [Parameter] public string? Caption { get; set; }
+}

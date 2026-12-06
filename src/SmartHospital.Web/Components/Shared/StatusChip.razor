@@ -1,0 +1,5 @@
+<MudChip T="string" Size="Size.Small" Color="Display.StatusColor(Status)" Variant="Variant.Text">@Display.Words(Status)</MudChip>
+
+@code {
+    [Parameter, EditorRequired] public AppointmentStatus Status { get; set; }
+}

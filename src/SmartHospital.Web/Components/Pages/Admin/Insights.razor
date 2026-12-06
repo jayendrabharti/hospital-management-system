@@ -1,0 +1,171 @@
+@page "/admin/insights"
+@attribute [Authorize(Roles = Roles.HospitalAdmin)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Ai
+@using SmartHospital.Domain.Operations
+@inject InsightsService InsightsSvc
+@inject ISnackbar Snackbar
+
+<HospitalGate Page="this" Title="Operational insights">
+    <ChildContent>
+        @if (data is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+        }
+        else
+        {
+            <MudGrid Class="mb-3">
+                <MudItem xs="6" md="2"><StatTile Label="Appointments" Value="@data.AppointmentsLast30Days.ToString("N0")" Caption="Last 30 days" /></MudItem>
+                <MudItem xs="6" md="2"><StatTile Label="Average wait" Value="@Display.Minutes(data.AvgWaitMinutes)" Caption="@WaitChange" /></MudItem>
+                <MudItem xs="6" md="2"><StatTile Label="No-shows" Value="@Display.Percent(data.NoShowRate)" Caption="Of attended or missed" /></MudItem>
+                <MudItem xs="6" md="2"><StatTile Label="Cancellations" Value="@Display.Percent(data.CancellationRate)" Caption="Of bookings" /></MudItem>
+                <MudItem xs="6" md="2"><StatTile Label="Utilisation" Value="@Display.Percent(data.Utilisation)" Caption="Offered places taken" /></MudItem>
+                <MudItem xs="6" md="2"><StatTile Label="Stock alerts" Value="@data.OpenAlerts.ToString()" Caption="Open now" /></MudItem>
+            </MudGrid>
+
+            <MudPaper Class="pa-4 mb-4">
+                <div class="d-flex flex-wrap justify-space-between align-center gap-3">
+                    <MudText Typo="Typo.h6">Weekly digest</MudText>
+                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="GenerateAsync"
+                               Disabled="busy || !InsightsSvc.DigestAvailable" StartIcon="@Icons.Material.Filled.AutoAwesome">
+                        @(busy ? "Writing…" : "Write digest")
+                    </MudButton>
+                </div>
+                @if (!InsightsSvc.DigestAvailable)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        The written digest is off because no Anthropic API key is configured. All figures and charts work without it.
+                    </MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        Only totals and rates are sent to the AI service. No patient or staff names leave this server.
+                    </MudText>
+                }
+                @if (digest is not null)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
+                        AI-generated, verify before acting · @digest.Model · @Display.When(HospitalTime.ToLocal(digest.GeneratedAtUtc, Hospital!.TimeZoneId))
+                    </MudAlert>
+                    <DigestView Markdown="@digest.Markdown" />
+                }
+            </MudPaper>
+
+            <MudGrid Class="mb-2">
+                <MudItem xs="12" lg="4">
+                    <MudPaper Class="pa-2">
+                        <WeeklyChart @key="@($"wait{HospitalId}")" Title="Average wait (minutes)" Weeks="data.Weekly" Line="true" Series="WaitSeries" />
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="12" lg="4">
+                    <MudPaper Class="pa-2">
+                        <WeeklyChart @key="@($"book{HospitalId}")" Title="Appointments held per week" Weeks="data.Weekly" Series="VolumeSeries" />
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="12" lg="4">
+                    <MudPaper Class="pa-2">
+                        <WeeklyChart @key="@($"miss{HospitalId}")" Title="Missed and cancelled per week" Weeks="data.Weekly" Series="LossSeries" />
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-4">Complete weeks only, oldest first.</MudText>
+
+            <MudPaper Class="pa-4 mb-4">
+                <MudText Typo="Typo.h6" Class="mb-2">Peak hours</MudText>
+                <PeakHoursHeatmap Cells="data.PeakHours" />
+            </MudPaper>
+
+            <MudPaper Class="pa-4 mb-4">
+                <MudText Typo="Typo.h6">Departments</MudText>
+                <MudSimpleTable Dense="true" Elevation="0" Class="table-scroll">
+                    <thead><tr><th>Department</th><th>Appointments, last 30 days</th><th>Forecast, next 14 days</th><th>Average wait</th></tr></thead>
+                    <tbody>
+                    @foreach (var d in data.Departments)
+                    {
+                        <tr><td>@d.Department</td><td>@d.Last30Days</td><td>@d.Next14DaysForecast.ToString("0")</td><td>@Display.Minutes(d.AvgWaitMinutes)</td></tr>
+                    }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+
+            <MudPaper Class="pa-4 mb-4">
+                <MudText Typo="Typo.h6">Doctor utilisation, last 30 days</MudText>
+                <MudSimpleTable Dense="true" Elevation="0" Class="table-scroll">
+                    <thead><tr><th>Doctor</th><th>Department</th><th>Booked / offered</th><th style="width:40%">Share of places taken</th></tr></thead>
+                    <tbody>
+                    @foreach (var u in data.Doctors)
+                    {
+                        <tr>
+                            <td>@u.DoctorName</td>
+                            <td>@u.Department</td>
+                            <td>@u.BookedSlots / @u.OfferedSlots</td>
+                            <td>
+                                <div class="d-flex align-center gap-3">
+                                    <MudProgressLinear Value="@(Math.Min(100, u.Rate * 100))" Color="Color.Primary" Size="Size.Medium" Rounded="true" Class="flex-grow-1" />
+                                    <span>@Display.Percent(u.Rate)</span>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Stock use and waste</MudText>
+                <MudSimpleTable Dense="true" Elevation="0" Class="table-scroll">
+                    <thead><tr><th>Item</th><th>Used, last 30 days</th><th>Previous 30 days</th><th>Wasted, 90 days</th><th>On hand</th><th>Monthly turnover</th></tr></thead>
+                    <tbody>
+                    @foreach (var i in data.Items)
+                    {
+                        <tr>
+                            <td>@i.Item</td><td>@i.ConsumedLast30Days</td><td>@i.ConsumedPrevious30Days</td><td>@i.WastedLast90Days</td>
+                            <td>@i.OnHand</td><td>@(i.Turnover is { } t ? $"{t:0.00}×" : "—")</td>
+                        </tr>
+                    }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        }
+    </ChildContent>
+</HospitalGate>
+
+@code {
+    private static readonly WeeklyChart.ChartSeries[] WaitSeries =
+        [new("Average wait", "#2470B3", w => w.AvgWaitMinutes is { } m ? Math.Round((decimal)m, 1) : null)];
+
+    private static readonly WeeklyChart.ChartSeries[] VolumeSeries =
+        [new("Appointments", "#2470B3", w => w.Appointments)];
+
+    private static readonly WeeklyChart.ChartSeries[] LossSeries =
+        [new("No-shows", "#2470B3", w => w.NoShows), new("Cancellations", "#C98A1B", w => w.Cancellations)];
+
+    private HospitalInsights? data;
+    private InsightDigest? digest;
+    private bool busy;
+
+    protected override string[] StaffRoles => [Roles.HospitalAdmin];
+
+    private string WaitChange => data!.AvgWaitMinutes is { } now && data.PreviousAvgWaitMinutes is { } before
+        ? $"{(now >= before ? "Up" : "Down")} {Math.Abs(now - before):0.0} min on the previous 30 days"
+        : "Last 30 days";
+
+    protected override async Task LoadAsync()
+    {
+        data = null;
+        digest = await InsightsSvc.GetLatestDigestAsync(HospitalId);
+        data = await InsightsSvc.GetAsync(HospitalId);
+    }
+
+    private async Task GenerateAsync()
+    {
+        busy = true;
+        try
+        {
+            if (Snackbar.Report(await InsightsSvc.GenerateDigestAsync(HospitalId), "Digest written."))
+                digest = await InsightsSvc.GetLatestDigestAsync(HospitalId);
+        }
+        finally { busy = false; }
+    }
+}

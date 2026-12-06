@@ -1,0 +1,52 @@
+@using ApexCharts
+@using SmartHospital.Application.Ai
+@using SmartHospital.Domain.Operations
+
+@if (RendererInfo.IsInteractive)
+{
+    <ApexChart TItem="Point" Options="options" Height="340">
+        <ApexRangeAreaSeries TItem="Point" Items="band" Name="95% range"
+                             XValue="p => p.Date" Top="p => p.Upper" Bottom="p => p.Lower" />
+        <ApexPointSeries TItem="Point" Items="actual" Name="Actual" SeriesType="SeriesType.Line"
+                         XValue="p => p.Date" YValue="p => p.Value" />
+        <ApexPointSeries TItem="Point" Items="band" Name="Forecast" SeriesType="SeriesType.Line"
+                         XValue="p => p.Date" YValue="p => p.Value" />
+        <ApexPointSeries TItem="Point" Items="heldBack" Name="Predicted without seeing these days" SeriesType="SeriesType.Line"
+                         XValue="p => p.Date" YValue="p => p.Value" />
+    </ApexChart>
+}
+
+@code {
+    public sealed record Point(DateTime Date, decimal? Value, decimal Lower, decimal Upper);
+
+    [Parameter, EditorRequired] public IReadOnlyList<DailyPoint> History { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<ForecastResult> Forecast { get; set; } = [];
+    [Parameter] public IReadOnlyList<ForecastPoint> Backtest { get; set; } = [];
+
+    private List<Point> actual = [];
+    private List<Point> band = [];
+    private List<Point> heldBack = [];
+
+    private readonly ApexChartOptions<Point> options = new()
+    {
+        Chart = new Chart { Toolbar = new Toolbar { Show = false }, Zoom = new Zoom { Enabled = false } },
+        Colors = ["#2470B3", "#2470B3", "#C98A1B", "#6B7785"],
+        Stroke = new Stroke { Curve = Curve.Straight, Width = new ApexCharts.Size(0, 2, 2, 2), DashArray = new List<double> { 0, 0, 6, 2 } },
+        Fill = new Fill { Opacity = new List<double> { 0.16, 1, 1, 1 } },
+        Xaxis = new XAxis { Type = XAxisType.Datetime },
+        Yaxis = [new YAxis { Min = 0, DecimalsInFloat = 0 }],
+        Legend = new Legend { Position = LegendPosition.Top },
+        DataLabels = new DataLabels { Enabled = false },
+        Tooltip = new Tooltip { Shared = true, X = new TooltipX { Format = "ddd d MMM" } },
+    };
+
+    protected override void OnParametersSet()
+    {
+        actual = History.Select(p => new Point(p.Date.ToDateTime(TimeOnly.MinValue), (decimal)p.Value, 0, 0)).ToList();
+        band = Forecast.Select(f => new Point(f.Date.ToDateTime(TimeOnly.MinValue),
+            Round(f.Value), Round(f.Lower), Round(f.Upper))).ToList();
+        heldBack = Backtest.Select(p => new Point(p.Date.ToDateTime(TimeOnly.MinValue), Round(p.Value), 0, 0)).ToList();
+    }
+
+    private static decimal Round(double value) => Math.Round((decimal)value, 1);
+}

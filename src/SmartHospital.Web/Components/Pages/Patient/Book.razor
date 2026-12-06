@@ -1,0 +1,128 @@
+@page "/book/{AffiliationId:int}"
+@attribute [Authorize]
+@using SmartHospital.Application.Appointments
+@using SmartHospital.Application.Discovery
+@using SmartHospital.Domain.Network
+@inject DiscoveryService Discovery
+@inject PatientService Patients
+@inject BookingService Bookings
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+@if (!loaded)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else if (card is null)
+{
+    <MudAlert Severity="Severity.Info">This doctor is not taking bookings there.</MudAlert>
+}
+else if (patient is null)
+{
+    <MudAlert Severity="Severity.Info">
+        Booking here is for patient accounts. Reception staff can book from <MudLink Href="/reception/book">Book for a patient</MudLink>.
+    </MudAlert>
+}
+else
+{
+    <PageHeader Title="@($"Book with {card.DoctorName}")" Subtitle="@($"{card.Specialization} · {card.HospitalName}, {card.City}")">
+        @if (practiceIds.Count > 1)
+        {
+            <MudSwitch T="bool" Value="everywhere" ValueChanged="SetScope" Color="Color.Secondary"
+                       Label="Include their other hospitals" />
+        }
+    </PageHeader>
+
+    <SlotPicker @ref="picker" AffiliationIds="Scope" PatientId="patient.Id" @bind-Selected="choice" />
+
+    @if (choice is not null)
+    {
+        <MudPaper Class="pa-4 mt-6" Elevation="3">
+            <MudText Typo="Typo.h6">Confirm your appointment</MudText>
+            <MudText Class="mb-3"><b>@Display.When(choice.LocalStart)</b> at @choice.HospitalName with @card.DoctorName</MudText>
+            @if (needsPhone)
+            {
+                <MudTextField @bind-Value="phone" Label="Your phone number" Variant="Variant.Outlined" MaxLength="30"
+                              HelperText="The hospital uses it if your visit has to move." />
+            }
+            <MudTextField @bind-Value="reason" Label="Reason for the visit (optional)" Variant="Variant.Outlined" MaxLength="500" />
+            <div class="d-flex gap-3 mt-3">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ConfirmAsync" Disabled="busy">Confirm booking</MudButton>
+                <MudButton Variant="Variant.Text" OnClick="() => choice = null">Pick another time</MudButton>
+            </div>
+        </MudPaper>
+    }
+}
+
+@code {
+    [Parameter] public int AffiliationId { get; set; }
+
+    private bool loaded;
+    private DoctorCard? card;
+    private Patient? patient;
+    private List<int> practiceIds = [];
+    private bool everywhere;
+    private bool needsPhone;
+    private string phone = "";
+    private string? reason;
+    private bool busy;
+    private SlotPicker.Choice? choice;
+    private SlotPicker? picker;
+    private IReadOnlyList<int> scope = [];
+
+    private IReadOnlyList<int> Scope => scope;
+
+    protected override async Task OnInitializedAsync()
+    {
+        card = (await Discovery.GetCardsAsync([AffiliationId])).FirstOrDefault();
+        patient = await Patients.GetOrCreateMineAsync();
+        needsPhone = patient is not null && string.IsNullOrWhiteSpace(patient.Phone);
+        if (card is not null)
+        {
+            var profile = await Discovery.GetDoctorAsync(card.DoctorId);
+            practiceIds = profile?.Practices.Select(p => p.AffiliationId)
+                .OrderBy(id => id == AffiliationId ? 0 : 1).ToList() ?? [AffiliationId];
+        }
+
+        scope = [AffiliationId];
+        loaded = true;
+    }
+
+    private void SetScope(bool value)
+    {
+        everywhere = value;
+        scope = value ? practiceIds : [AffiliationId];
+        choice = null;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        busy = true;
+        try
+        {
+            if (needsPhone)
+            {
+                var saved = await Patients.UpdateMineAsync(new PatientInput
+                {
+                    FullName = patient!.FullName, Phone = phone, Email = patient.Email,
+                    DateOfBirth = patient.DateOfBirth, PreferredTimeOfDay = patient.PreferredTimeOfDay,
+                });
+                if (!saved.Succeeded) { Snackbar.Add(saved.Error!, Severity.Error); return; }
+                needsPhone = false;
+            }
+
+            var result = await Bookings.BookAsync(new BookingRequest(
+                choice!.AffiliationId, choice.StartUtc, reason, RecommendationRank: choice.Rank));
+            if (Snackbar.Report(result, "Your appointment is confirmed."))
+            {
+                Navigation.NavigateTo("/my/appointments");
+            }
+            else
+            {
+                choice = null;
+                if (picker is not null) await picker.ReloadAsync();
+            }
+        }
+        finally { busy = false; }
+    }
+}

@@ -1,0 +1,21 @@
+@using SmartHospital.Application.Appointments
+
+<MudGrid Spacing="2">
+    <MudItem xs="12" sm="6"><MudTextField @bind-Value="Model.FullName" Label="Full name" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+    <MudItem xs="12" sm="6"><MudTextField @bind-Value="Model.Phone" Label="Phone" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+    <MudItem xs="12" sm="6"><MudTextField @bind-Value="Model.Email" Label="Email (optional)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+    <MudItem xs="12" sm="6"><DateField @bind-Value="Model.DateOfBirth" Label="Date of birth" /></MudItem>
+    <MudItem xs="12" sm="6">
+        <MudSelect T="TimeOfDayPreference" @bind-Value="Model.PreferredTimeOfDay" Label="Preferred time of day"
+                   Variant="Variant.Outlined" Margin="Margin.Dense">
+            @foreach (var option in Enum.GetValues<TimeOfDayPreference>())
+            {
+                <MudSelectItem T="TimeOfDayPreference" Value="option">@option</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+</MudGrid>
+
+@code {
+    [Parameter, EditorRequired] public PatientInput Model { get; set; } = default!;
+}

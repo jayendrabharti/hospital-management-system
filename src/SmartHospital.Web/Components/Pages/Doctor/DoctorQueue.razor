@@ -1,0 +1,138 @@
+@page "/doctor/queue"
+@attribute [Authorize(Roles = Roles.Doctor)]
+@inherits LiveComponentBase
+@using SmartHospital.Application.Appointments
+@using SmartHospital.Domain.Inventory
+@inject QueueService Queue
+@inject AccessGuard Access
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Today's queue" Subtitle="Your visits today across all your hospitals. Updates as reception checks patients in." />
+
+@if (items is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else if (items.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No visits today.</MudAlert>
+}
+else
+{
+    <MudGrid Class="mb-4">
+        <MudItem xs="6" md="3"><StatTile Label="Waiting" Value="@Count(AppointmentStatus.CheckedIn)" /></MudItem>
+        <MudItem xs="6" md="3"><StatTile Label="Still to arrive" Value="@Count(AppointmentStatus.Confirmed)" /></MudItem>
+        <MudItem xs="6" md="3"><StatTile Label="Completed" Value="@Count(AppointmentStatus.Completed)" /></MudItem>
+        <MudItem xs="6" md="3"><StatTile Label="Average wait" Value="@Display.Minutes(QueueService.AverageWait(items))" /></MudItem>
+    </MudGrid>
+
+    <MudTable Items="items" Hover="true" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Time</MudTh><MudTh>Patient</MudTh><MudTh>Hospital</MudTh><MudTh>Reason</MudTh><MudTh>Status</MudTh><MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Time">@Display.Time(context.LocalStart)</MudTd>
+            <MudTd DataLabel="Patient">@context.PatientName</MudTd>
+            <MudTd DataLabel="Hospital">@context.HospitalName</MudTd>
+            <MudTd DataLabel="Reason">@(context.Reason ?? "—")</MudTd>
+            <MudTd DataLabel="Status"><StatusChip Status="context.Status" /></MudTd>
+            <MudTd>
+                @if (context.Status == AppointmentStatus.CheckedIn)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Secondary" OnClick="() => StartAsync(context.Id)">Start visit</MudButton>
+                }
+                else if (context.Status == AppointmentStatus.InProgress)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="() => OpenCompleteAsync(context)">Complete</MudButton>
+                }
+                @if (context.Status is AppointmentStatus.Confirmed or AppointmentStatus.CheckedIn && context.StartUtc < DateTime.UtcNow)
+                {
+                    <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => NoShowAsync(context.Id)">No-show</MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+<MudDialog @bind-Visible="completing" Options="dialogOptions">
+    <TitleContent><MudText Typo="Typo.h6">Complete visit · @current?.PatientName</MudText></TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            Log any items used. They are taken from the department's stock, earliest expiry first, and feed the demand forecast.
+        </MudText>
+        @if (departmentItems.Count == 0)
+        {
+            <MudText Class="mud-text-secondary">This department has no stocked items set up.</MudText>
+        }
+        @foreach (var item in departmentItems)
+        {
+            <div class="d-flex justify-space-between align-center gap-3">
+                <MudText>@item.Name <span class="muted">@item.Strength · @item.Unit</span></MudText>
+                <MudNumericField T="int" Value="used.GetValueOrDefault(item.Id)" ValueChanged="v => used[item.Id] = v"
+                                 Min="0" Max="99" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:90px" />
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => completing = false">Back</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CompleteAsync" Disabled="busy">Complete visit</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly DialogOptions dialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true };
+    private List<AppointmentView>? items;
+    private bool completing;
+    private bool busy;
+    private AppointmentView? current;
+    private List<InventoryItem> departmentItems = [];
+    private readonly Dictionary<int, int> used = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (await Access.FindDoctorIdAsync() is { } doctorId)
+            Listen(Topics.Doctor(doctorId), LoadAsync, RealtimeEventType.AppointmentChanged);
+    }
+
+    private async Task LoadAsync() => items = await Queue.GetMyQueueAsync();
+
+    private string Count(AppointmentStatus status) => items!.Count(a => a.Status == status).ToString();
+
+    private async Task StartAsync(int id)
+    {
+        Snackbar.Report(await Queue.StartAsync(id), "Visit started.");
+        await LoadAsync();
+    }
+
+    private async Task NoShowAsync(int id)
+    {
+        Snackbar.Report(await Queue.MarkNoShowAsync(id), "Marked as no-show.");
+        await LoadAsync();
+    }
+
+    private async Task OpenCompleteAsync(AppointmentView appointment)
+    {
+        current = appointment;
+        used.Clear();
+        departmentItems = await Queue.GetVisitItemsAsync(appointment.Id);
+        completing = true;
+    }
+
+    private async Task CompleteAsync()
+    {
+        busy = true;
+        try
+        {
+            var result = await Queue.CompleteAsync(current!.Id, used.Select(u => new ItemUse(u.Key, u.Value)).ToList());
+            if (Snackbar.Report(result, "Visit completed."))
+            {
+                foreach (var warning in result.Value) Snackbar.Add(warning, Severity.Warning);
+            }
+
+            completing = false;
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+}

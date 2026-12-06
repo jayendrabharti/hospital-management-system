@@ -1,0 +1,18 @@
+@using SmartHospital.Domain.Operations
+
+<MudTable Items="Entries" Dense="true" Breakpoint="Breakpoint.Sm">
+    <HeaderContent><MudTh>When</MudTh><MudTh>Who</MudTh><MudTh>Action</MudTh><MudTh>Details</MudTh></HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="When">@Display.When(HospitalTime.ToLocal(context.AtUtc, TimeZoneId))</MudTd>
+        <MudTd DataLabel="Who">@context.UserName</MudTd>
+        <MudTd DataLabel="Action">@context.Action</MudTd>
+        <MudTd DataLabel="Details">@context.Details</MudTd>
+    </RowTemplate>
+    <NoRecordsContent><MudText>Nothing recorded yet.</MudText></NoRecordsContent>
+    <PagerContent><MudTablePager /></PagerContent>
+</MudTable>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<AuditLog> Entries { get; set; } = [];
+    [Parameter] public string TimeZoneId { get; set; } = "UTC";
+}

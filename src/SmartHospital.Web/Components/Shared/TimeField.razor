@@ -1,0 +1,15 @@
+@using System.Globalization
+
+<MudTextField T="string" Value="@Text" ValueChanged="SetAsync" Label="@Label" InputType="InputType.Time"
+              Variant="Variant.Outlined" Margin="Margin.Dense" ShrinkLabel="true" />
+
+@code {
+    [Parameter] public TimeOnly? Value { get; set; }
+    [Parameter] public EventCallback<TimeOnly?> ValueChanged { get; set; }
+    [Parameter] public string Label { get; set; } = "Time";
+
+    private string? Text => Value?.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    private Task SetAsync(string? text) => ValueChanged.InvokeAsync(
+        TimeOnly.TryParse(text, CultureInfo.InvariantCulture, out var time) ? time : null);
+}

@@ -1,0 +1,155 @@
+@page "/compare"
+@using SmartHospital.Application.Discovery
+@inject DiscoveryService Discovery
+
+<PageHeader Title="Compare" Subtitle="Up to three side by side. Highlighted cells are the best in their row." />
+
+<MudTabs Elevation="1" Rounded="true" TabPanelsClass="pa-4" @bind-ActivePanelIndex="tab">
+    <MudTabPanel Text="Doctors">
+        @if (doctors.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info">
+                Choose two or three doctors on the <MudLink Href="/search">search page</MudLink> to compare them here.
+            </MudAlert>
+        }
+        else
+        {
+            <div class="table-scroll">
+                <MudSimpleTable Dense="false" Bordered="true">
+                    <thead>
+                    <tr>
+                        <th></th>
+                        @foreach (var d in doctors)
+                        {
+                            <th><MudLink Href="@($"/doctors/{d.DoctorId}")" Typo="Typo.subtitle1">@d.DoctorName</MudLink></th>
+                        }
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr><th>Speciality</th>@foreach (var d in doctors) { <td>@d.Specialization</td> }</tr>
+                    <tr><th>Hospital</th>@foreach (var d in doctors) { <td>@d.HospitalName, @d.City</td> }</tr>
+                    <tr>
+                        <th>Doctor rating</th>
+                        @foreach (var d in doctors)
+                        {
+                            <td class="@Best(d.DoctorRating, doctors.Max(x => x.DoctorRating))"><RatingBadge Value="d.DoctorRating" Count="d.DoctorRatingCount" /></td>
+                        }
+                    </tr>
+                    <tr>
+                        <th>Hospital rating</th>
+                        @foreach (var d in doctors)
+                        {
+                            <td class="@Best(d.HospitalRating, doctors.Max(x => x.HospitalRating))"><RatingBadge Value="d.HospitalRating" Count="d.HospitalRatingCount" /></td>
+                        }
+                    </tr>
+                    <tr>
+                        <th>Next free time</th>
+                        @foreach (var d in doctors)
+                        {
+                            <td class="@Best(d.NextSlotUtc, doctors.Min(x => x.NextSlotUtc))">@(d.NextSlotLocal is { } next ? Display.When(next) : "None soon")</td>
+                        }
+                    </tr>
+                    <tr>
+                        <th>Free slots, next 2 weeks</th>
+                        @foreach (var d in doctors)
+                        {
+                            <td class="@Best(d.OpenSlots, doctors.Max(x => x.OpenSlots))">@d.OpenSlots</td>
+                        }
+                    </tr>
+                    <tr>
+                        <th>Typical hospital wait</th>
+                        @foreach (var d in doctors)
+                        {
+                            <td class="@Best(d.HospitalWaitMinutes, doctors.Min(x => x.HospitalWaitMinutes))">@Display.Minutes(d.HospitalWaitMinutes)</td>
+                        }
+                    </tr>
+                    <tr>
+                        <th>Consultation fee</th>
+                        @foreach (var d in doctors)
+                        {
+                            <td class="@Best(d.Fee, doctors.Min(x => x.Fee))">@Display.Money(d.Fee)</td>
+                        }
+                    </tr>
+                    <tr><th>Experience</th>@foreach (var d in doctors) { <td class="@Best(d.YearsExperience, doctors.Max(x => x.YearsExperience))">@d.YearsExperience years</td> }</tr>
+                    <tr>
+                        <th></th>
+                        @foreach (var d in doctors)
+                        {
+                            <td><MudButton Href="@($"/book/{d.AffiliationId}")" Variant="Variant.Filled" Color="Color.Primary">Book</MudButton></td>
+                        }
+                    </tr>
+                    </tbody>
+                </MudSimpleTable>
+            </div>
+        }
+    </MudTabPanel>
+    <MudTabPanel Text="Hospitals">
+        <MudSelect T="int" Label="Hospitals to compare (up to three)" MultiSelection="true" Variant="Variant.Outlined"
+                   SelectedValues="chosen" SelectedValuesChanged="Choose" Class="mb-4"
+                   MultiSelectionTextFunc="@(values => $"{values?.Count ?? 0} selected")">
+            @foreach (var h in all)
+            {
+                <MudSelectItem T="int" Value="h.Id">@h.Name (@h.City)</MudSelectItem>
+            }
+        </MudSelect>
+        @{
+            var hospitals = all.Where(h => chosen.Contains(h.Id)).ToList();
+        }
+        @if (hospitals.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info">Select hospitals above.</MudAlert>
+        }
+        else
+        {
+            <div class="table-scroll">
+                <MudSimpleTable Bordered="true">
+                    <thead>
+                    <tr>
+                        <th></th>
+                        @foreach (var h in hospitals)
+                        {
+                            <th><MudLink Href="@($"/hospitals/{h.Id}")" Typo="Typo.subtitle1">@h.Name</MudLink></th>
+                        }
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr><th>City</th>@foreach (var h in hospitals) { <td>@h.City</td> }</tr>
+                    <tr><th>Rating</th>@foreach (var h in hospitals) { <td class="@Best(h.Rating, hospitals.Max(x => x.Rating))"><RatingBadge Value="h.Rating" Count="h.RatingCount" /></td> }</tr>
+                    <tr><th>Typical wait</th>@foreach (var h in hospitals) { <td class="@Best(h.AvgWaitMinutes, hospitals.Min(x => x.AvgWaitMinutes))">@Display.Minutes(h.AvgWaitMinutes)</td> }</tr>
+                    <tr><th>Next free time</th>@foreach (var h in hospitals) { <td class="@Best(h.NextSlotUtc, hospitals.Min(x => x.NextSlotUtc))">@(h.NextSlotLocal is { } next ? Display.When(next) : "None soon")</td> }</tr>
+                    <tr><th>Doctors</th>@foreach (var h in hospitals) { <td class="@Best(h.Doctors, hospitals.Max(x => x.Doctors))">@h.Doctors</td> }</tr>
+                    <tr><th>Fees from</th>@foreach (var h in hospitals) { <td class="@Best(h.LowestFee, hospitals.Min(x => x.LowestFee))">@(h.LowestFee is { } fee ? Display.Money(fee) : "—")</td> }</tr>
+                    <tr><th>Departments</th>@foreach (var h in hospitals) { <td>@string.Join(", ", h.Departments)</td> }</tr>
+                    </tbody>
+                </MudSimpleTable>
+            </div>
+        }
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    [SupplyParameterFromQuery] private string? Ids { get; set; }
+
+    private List<DoctorCard> doctors = [];
+    private List<HospitalCard> all = [];
+    private HashSet<int> chosen = [];
+    private int tab;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var ids = (Ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => int.TryParse(s, out var id) ? id : 0).Where(id => id > 0).Distinct().Take(3).ToList();
+        doctors = ids.Count == 0 ? [] : await Discovery.GetCardsAsync(ids);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        all = await Discovery.ListHospitalsAsync();
+        chosen = all.Take(3).Select(h => h.Id).ToHashSet();
+        if (string.IsNullOrEmpty(Ids)) tab = 1;
+    }
+
+    private void Choose(IReadOnlyCollection<int>? values) => chosen = (values ?? []).Take(3).ToHashSet();
+
+    private string Best<T>(T value, T best) => value is not null && Equals(value, best) ? "best" : "";
+}

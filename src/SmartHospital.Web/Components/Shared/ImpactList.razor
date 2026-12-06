@@ -1,0 +1,24 @@
+@using SmartHospital.Application.Scheduling
+
+@if (Items.Count > 0)
+{
+    <MudAlert Severity="Severity.Warning" Class="mt-3">
+        <b>@Items.Count booking(s) @(Preview ? "would no longer fit the schedule" : "no longer fit the schedule"):</b>
+        <ul class="pl-4">
+            @foreach (var item in Items.Take(12))
+            {
+                <li>@item.PatientName · @Display.When(item.LocalStart) · @item.HospitalName</li>
+            }
+        </ul>
+        @if (Items.Count > 12)
+        {
+            <span>…and @(Items.Count - 12) more. </span>
+        }
+        @(Preview ? "Nothing has been saved yet." : "Patients and reception have been told, with a suggested alternative.")
+    </MudAlert>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AffectedAppointment> Items { get; set; } = [];
+    [Parameter] public bool Preview { get; set; }
+}

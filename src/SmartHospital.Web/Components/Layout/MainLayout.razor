@@ -1,0 +1,62 @@
+﻿@inherits LayoutComponentBase
+
+<MudThemeProvider Theme="AppTheme.Theme" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
+                       OnClick="() => drawerOpen = !drawerOpen" aria-label="Toggle navigation" />
+        <a href="/" class="brand"><span class="brand-mark">✚</span> SmartHospital</a>
+        <MudSpacer />
+        <AuthorizeView>
+            <Authorized>
+                <NotificationBell />
+                <MudButton Href="/Account/Manage" Color="Color.Inherit" StartIcon="@Icons.Material.Filled.AccountCircle"
+                           Class="d-none d-sm-inline-flex">
+                    @(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)
+                </MudButton>
+                <form action="/Account/Logout" method="post" class="d-inline">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="ReturnUrl" value="" />
+                    <button type="submit" class="appbar-link">Sign out</button>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <MudButton Href="/Account/Login" Color="Color.Inherit">Sign in</MudButton>
+                <MudButton Href="/Account/Register" Variant="Variant.Filled" Color="Color.Secondary">Register</MudButton>
+            </NotAuthorized>
+        </AuthorizeView>
+    </MudAppBar>
+    <MudDrawer @bind-Open="drawerOpen" Elevation="1" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Md"
+               ClipMode="DrawerClipMode.Always">
+        <NavMenu />
+    </MudDrawer>
+    <MudMainContent>
+        <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
+            <ErrorBoundary @ref="errors">
+                <ChildContent>@Body</ChildContent>
+                <ErrorContent Context="exception">
+                    <MudAlert Severity="Severity.Error">
+                        @(exception is ForbiddenException ? exception.Message : "Something went wrong on this page. Reload and try again.")
+                    </MudAlert>
+                </ErrorContent>
+            </ErrorBoundary>
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    private bool drawerOpen = true;
+    private ErrorBoundary? errors;
+
+    protected override void OnParametersSet() => errors?.Recover();
+}

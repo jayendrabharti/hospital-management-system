@@ -1,0 +1,66 @@
+@page "/register-hospital"
+@using SmartHospital.Application.Network
+@inject HospitalService Hospitals
+
+<PageHeader Title="Register your hospital"
+            Subtitle="Join the network. Your hospital appears in search once the platform administrator approves it." />
+
+@if (done)
+{
+    <MudAlert Severity="Severity.Success" Class="mb-4">
+        Registration received. <MudLink Href="/Account/Login">Sign in</MudLink> with @request.AdminEmail to set up your departments.
+        Once the platform administrator approves the hospital you can add staff and doctors.
+    </MudAlert>
+}
+else
+{
+    <MudPaper Class="pa-5" Style="max-width:860px">
+        <MudText Typo="Typo.h6" Class="mb-3">Hospital</MudText>
+        <HospitalProfileForm Model="request.Hospital" />
+
+        <MudText Typo="Typo.h6" Class="mt-5 mb-3">Administrator account</MudText>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="request.AdminName" Label="Your name" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="request.AdminEmail" Label="Work email" InputType="InputType.Email" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="request.Password" Label="Password" InputType="InputType.Password" Variant="Variant.Outlined" HelperText="At least 8 characters with a capital, a number and a symbol" /></MudItem>
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="confirm" Label="Confirm password" InputType="InputType.Password" Variant="Variant.Outlined" /></MudItem>
+        </MudGrid>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-4" OnClick="SubmitAsync" Disabled="busy">
+            Submit registration
+        </MudButton>
+    </MudPaper>
+}
+
+@code {
+    private readonly RegisterHospitalRequest request = new()
+    {
+        Hospital = { TimeZoneId = HospitalProfileForm.LocalZoneId() },
+    };
+    private string confirm = "";
+    private string? error;
+    private bool busy;
+    private bool done;
+
+    private async Task SubmitAsync()
+    {
+        if (request.Password != confirm)
+        {
+            error = "The passwords do not match.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var result = await Hospitals.RegisterAsync(request);
+            error = result.Error;
+            done = result.Succeeded;
+        }
+        finally { busy = false; }
+    }
+}

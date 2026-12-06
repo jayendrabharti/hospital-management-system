@@ -1,0 +1,225 @@
+html, body {
+    font-family: Roboto, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+    margin: 0;
+}
+
+h1:focus {
+    outline: none;
+}
+
+h1 {
+    font-size: 1.75rem;
+    font-weight: 700;
+    margin: 0;
+    color: #10243f;
+}
+
+.brand {
+    color: #fff;
+    font-weight: 700;
+    font-size: 1.15rem;
+    text-decoration: none;
+    margin-left: 8px;
+}
+
+.brand:hover {
+    color: #fff;
+}
+
+.brand-mark {
+    color: #3fd0c4;
+}
+
+.appbar-link {
+    background: none;
+    border: 0;
+    color: #fff;
+    font: inherit;
+    cursor: pointer;
+    padding: 6px 12px;
+    text-decoration: none;
+}
+
+.appbar-link:hover {
+    color: #bfe9e5;
+}
+
+.account-bar {
+    background: #10243f;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 24px;
+}
+
+.account-main {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 32px 24px;
+}
+
+.page-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin-bottom: 24px;
+    padding-bottom: 12px;
+    border-bottom: 3px solid #14857f22;
+}
+
+.page-actions {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.stat-tile {
+    padding: 16px 20px;
+    height: 100%;
+    border-top: 4px solid #14857f;
+}
+
+.stat-value {
+    font-variant-numeric: tabular-nums;
+}
+
+.rating-badge {
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.rating-badge .star {
+    color: #c98a1b;
+}
+
+.muted {
+    opacity: .65;
+    font-weight: 400;
+}
+
+.hero {
+    background: linear-gradient(135deg, #10243f 0%, #17406b 70%, #14857f 130%);
+    color: #fff;
+    border-radius: 16px;
+    padding: 40px 32px;
+    margin-bottom: 28px;
+}
+
+.hero h1 {
+    color: #fff;
+    font-size: 2.2rem;
+    max-width: 18ch;
+    line-height: 1.15;
+    margin-bottom: 12px;
+}
+
+.hero p {
+    color: #cfe0ee;
+    max-width: 60ch;
+}
+
+.slot-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.recommendation {
+    border-left: 4px solid #14857f;
+    height: 100%;
+}
+
+.notification-list {
+    width: 340px;
+    max-width: 90vw;
+}
+
+.notification {
+    white-space: normal;
+}
+
+.notification.unread {
+    border-left: 3px solid #14857f;
+    padding-left: 8px;
+}
+
+.heatmap {
+    border-collapse: separate;
+    border-spacing: 2px;
+    width: 100%;
+    table-layout: fixed;
+    font-variant-numeric: tabular-nums;
+}
+
+.heatmap th {
+    font-weight: 500;
+    font-size: .75rem;
+    color: #52606f;
+    padding: 2px 4px;
+}
+
+.heatmap td {
+    text-align: center;
+    font-size: .75rem;
+    padding: 8px 0;
+    border-radius: 4px;
+}
+
+.table-scroll {
+    overflow-x: auto;
+}
+
+.digest h3 {
+    font-size: 1.05rem;
+    margin: 18px 0 6px;
+}
+
+.digest ul {
+    margin: 0 0 0 20px;
+    padding: 0;
+}
+
+.best {
+    background: #14857f14;
+    font-weight: 600;
+}
+
+#blazor-error-ui {
+    background: lightyellow;
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 2000;
+}
+
+#blazor-error-ui .dismiss {
+    cursor: pointer;
+    position: absolute;
+    right: 0.75rem;
+    top: 0.5rem;
+}
+
+.valid.modified:not([type=checkbox]) {
+    outline: 1px solid #26b050;
+}
+
+.invalid {
+    outline: 1px solid #e50000;
+}
+
+.validation-message {
+    color: #e50000;
+}
+
+.form-floating > .form-control-plaintext::placeholder, .form-floating > .form-control::placeholder {
+    color: var(--bs-secondary-color);
+    text-align: end;
+}

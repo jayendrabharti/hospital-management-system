@@ -1,0 +1,59 @@
+@using SmartHospital.Application.Ai
+
+@if (Cells.Count == 0)
+{
+    <MudText Class="mud-text-secondary">No visits to show yet.</MudText>
+}
+else
+{
+    <div class="table-scroll">
+        <table class="heatmap" style="min-width:520px">
+            <caption class="muted">Appointments by weekday and hour, last 90 days. Darker means busier.</caption>
+            <thead>
+            <tr>
+                <th scope="col"></th>
+                @foreach (var hour in Hours)
+                {
+                    <th scope="col">@Display.Time(new TimeOnly(hour, 0))</th>
+                }
+            </tr>
+            </thead>
+            <tbody>
+            @foreach (var day in Days)
+            {
+                <tr>
+                    <th scope="row">@day.ToString()[..3]</th>
+                    @foreach (var hour in Hours)
+                    {
+                        var count = Cells.FirstOrDefault(c => c.Day == day && c.Hour == hour)?.Appointments ?? 0;
+                        <td style="@Style(count)" title="@($"{day} {Display.Time(new TimeOnly(hour, 0))}: {count} appointments")">@count</td>
+                    }
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    // One-hue sequential ramp, light to dark.
+    private static readonly string[] Ramp =
+        ["#cce3fd", "#b6d5f8", "#9dc8f7", "#84b9f3", "#6aabf1", "#519ced", "#338ced", "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96"];
+
+    private static readonly DayOfWeek[] Days =
+    [
+        DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday,
+        DayOfWeek.Saturday, DayOfWeek.Sunday,
+    ];
+
+    [Parameter, EditorRequired] public IReadOnlyList<HeatCell> Cells { get; set; } = [];
+
+    private IEnumerable<int> Hours => Enumerable.Range(Cells.Min(c => c.Hour), Cells.Max(c => c.Hour) - Cells.Min(c => c.Hour) + 1);
+
+    private string Style(int count)
+    {
+        if (count == 0) return "background:#f1f3f5;color:#6b7785";
+        var step = (int)Math.Round((double)count / Cells.Max(c => c.Appointments) * (Ramp.Length - 1));
+        return $"background:{Ramp[step]};color:{(step >= 7 ? "#ffffff" : "#10243f")}";
+    }
+}

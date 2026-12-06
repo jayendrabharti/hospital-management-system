@@ -1,0 +1,106 @@
+@page "/my/appointments"
+@attribute [Authorize(Roles = Roles.Patient)]
+@inherits LiveComponentBase
+@using SmartHospital.Application.Appointments
+@inject BookingService Bookings
+@inject PatientService Patients
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+<PageHeader Title="My appointments">
+    <MudButton Href="/search" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add">New booking</MudButton>
+</PageHeader>
+
+@if (items is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else
+{
+    <MudTabs Elevation="1" Rounded="true" TabPanelsClass="pa-4">
+        <MudTabPanel Text="@($"Upcoming ({Upcoming.Count})")">
+            @if (Upcoming.Count == 0)
+            {
+                <MudText Class="mud-text-secondary">Nothing booked yet.</MudText>
+            }
+            @foreach (var a in Upcoming)
+            {
+                <MudPaper Class="pa-4 mb-3" Outlined="true" @key="a.Id">
+                    <div class="d-flex flex-wrap justify-space-between gap-3">
+                        <div>
+                            <MudText Typo="Typo.h6">@Display.When(a.LocalStart)</MudText>
+                            <MudText>@a.DoctorName · @a.DepartmentName · @a.HospitalName</MudText>
+                            <StatusChip Status="a.Status" />
+                        </div>
+                        @if (a.Status == AppointmentStatus.Confirmed && a.StartUtc > DateTime.UtcNow)
+                        {
+                            <div class="d-flex gap-2 align-center">
+                                <MudButton Href="@($"/my/appointments/{a.Id}/reschedule")" Variant="Variant.Outlined" Color="Color.Primary">Reschedule</MudButton>
+                                <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="() => CancelAsync(a)">Cancel</MudButton>
+                            </div>
+                        }
+                    </div>
+                    @if (a.NeedsReschedule)
+                    {
+                        <MudAlert Severity="Severity.Warning" Class="mt-2" Dense="true">
+                            The doctor's schedule changed. Please choose a new time.
+                        </MudAlert>
+                    }
+                </MudPaper>
+            }
+        </MudTabPanel>
+        <MudTabPanel Text="@($"History ({History.Count})")">
+            <MudTable Items="History" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Elevation="0">
+                <HeaderContent>
+                    <MudTh>When</MudTh><MudTh>Doctor</MudTh><MudTh>Hospital</MudTh><MudTh>Status</MudTh><MudTh></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="When">@Display.When(context.LocalStart)</MudTd>
+                    <MudTd DataLabel="Doctor">@context.DoctorName</MudTd>
+                    <MudTd DataLabel="Hospital">@context.HospitalName</MudTd>
+                    <MudTd DataLabel="Status"><StatusChip Status="context.Status" /></MudTd>
+                    <MudTd>
+                        @if (context.Status == AppointmentStatus.Completed && !context.HasRating)
+                        {
+                            <MudButton Size="Size.Small" Color="Color.Tertiary" Href="@($"/my/appointments/{context.Id}/rate")">Rate visit</MudButton>
+                        }
+                        else if (context.HasRating)
+                        {
+                            <MudText Typo="Typo.caption">Rated</MudText>
+                        }
+                    </MudTd>
+                </RowTemplate>
+                <PagerContent><MudTablePager /></PagerContent>
+            </MudTable>
+        </MudTabPanel>
+    </MudTabs>
+}
+
+@code {
+    private List<AppointmentView>? items;
+
+    private List<AppointmentView> Upcoming => items!.Where(IsOpen).OrderBy(a => a.StartUtc).ToList();
+    private List<AppointmentView> History => items!.Where(a => !IsOpen(a)).ToList();
+
+    private static bool IsOpen(AppointmentView a) =>
+        a.Status is AppointmentStatus.CheckedIn or AppointmentStatus.InProgress
+        || (a.Status == AppointmentStatus.Confirmed && a.EndUtc > DateTime.UtcNow);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var patient = await Patients.GetOrCreateMineAsync();
+        await LoadAsync();
+        if (patient?.UserId is { } userId)
+            Listen(Topics.User(userId), LoadAsync, RealtimeEventType.AppointmentChanged, RealtimeEventType.NotificationReceived);
+    }
+
+    private async Task LoadAsync() => items = await Bookings.ListMineAsync();
+
+    private async Task CancelAsync(AppointmentView a)
+    {
+        if (!await Dialogs.ConfirmAsync("Cancel appointment",
+                $"Cancel your visit with {a.DoctorName} on {Display.When(a.LocalStart)}?", "Cancel appointment")) return;
+        Snackbar.Report(await Bookings.CancelAsync(a.Id), "Appointment cancelled.");
+        await LoadAsync();
+    }
+}

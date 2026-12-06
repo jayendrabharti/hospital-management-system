@@ -1,0 +1,93 @@
+﻿@page "/"
+@using SmartHospital.Application.Discovery
+@inject DiscoveryService Discovery
+@inject NavigationManager Navigation
+
+<PageTitle>SmartHospital · Find care without the guesswork</PageTitle>
+
+<section class="hero">
+    <h1>See who is available before you leave home.</h1>
+    <p>
+        Compare doctors and hospitals across the network by open times, ratings and typical waiting, then book in a few clicks.
+    </p>
+    <MudPaper Class="pa-3 mt-4" Style="max-width:760px">
+        <MudGrid Spacing="2" Class="align-center">
+            <MudItem xs="12" sm="5">
+                <MudSelect T="string" @bind-Value="specialty" Label="Speciality" Clearable="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var item in options?.Specialties ?? [])
+                    {
+                        <MudSelectItem T="string" Value="item">@item</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="string" @bind-Value="city" Label="City" Clearable="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var item in options?.Cities ?? [])
+                    {
+                        <MudSelectItem T="string" Value="item">@item</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudButton Variant="Variant.Filled" Color="Color.Secondary" FullWidth="true" OnClick="Search"
+                           StartIcon="@Icons.Material.Filled.Search">Search</MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+</section>
+
+<Workspace />
+
+<MudText Typo="Typo.h6" Class="mb-3">Hospitals in the network</MudText>
+@if (hospitals is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else if (hospitals.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No hospitals have been approved yet.</MudAlert>
+}
+else
+{
+    <MudGrid>
+        @foreach (var hospital in hospitals)
+        {
+            <MudItem xs="12" sm="6" lg="3">
+                <MudCard Style="height:100%">
+                    <MudCardContent>
+                        <MudLink Href="@($"/hospitals/{hospital.Id}")" Typo="Typo.h6">@hospital.Name</MudLink>
+                        <MudText Typo="Typo.body2">@hospital.City · <RatingBadge Value="hospital.Rating" Count="hospital.RatingCount" /></MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mt-2">
+                            @hospital.Doctors doctors · typical wait @Display.Minutes(hospital.AvgWaitMinutes)
+                        </MudText>
+                        <MudText Typo="Typo.subtitle2" Color="Color.Secondary" Class="mt-2">
+                            @(hospital.NextSlotLocal is { } next ? $"Next free: {Display.When(next)}" : "No free slots soon")
+                        </MudText>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    private SearchFilters? options;
+    private List<HospitalCard>? hospitals;
+    private string? specialty;
+    private string? city;
+
+    protected override async Task OnInitializedAsync()
+    {
+        options = await Discovery.GetFilterOptionsAsync();
+        hospitals = await Discovery.ListHospitalsAsync();
+    }
+
+    private void Search() => Navigation.NavigateTo(Navigation.GetUriWithQueryParameters("/search",
+        new Dictionary<string, object?>
+        {
+            ["specialty"] = string.IsNullOrEmpty(specialty) ? null : specialty,
+            ["city"] = string.IsNullOrEmpty(city) ? null : city,
+        }));
+}

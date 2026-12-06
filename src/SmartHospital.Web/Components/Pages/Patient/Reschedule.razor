@@ -1,0 +1,82 @@
+@page "/my/appointments/{Id:int}/reschedule"
+@attribute [Authorize]
+@using SmartHospital.Application.Appointments
+@using SmartHospital.Application.Discovery
+@inject BookingService Bookings
+@inject DiscoveryService Discovery
+@inject AccessGuard Access
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+@if (!loaded)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else if (appointment is null)
+{
+    <MudAlert Severity="Severity.Info">Appointment not found.</MudAlert>
+}
+else
+{
+    <PageHeader Title="Reschedule"
+                Subtitle="@($"{appointment.PatientName} with {appointment.DoctorName}, currently {Display.When(appointment.LocalStart)} at {appointment.HospitalName}")" />
+
+    <SlotPicker @ref="picker" AffiliationIds="practiceIds" PatientId="appointment.PatientId"
+                ReplacingAppointmentId="appointment.Id" @bind-Selected="choice" />
+
+    @if (choice is not null)
+    {
+        <MudPaper Class="pa-4 mt-6" Elevation="3">
+            <MudText Class="mb-3">Move to <b>@Display.When(choice.LocalStart)</b> at @choice.HospitalName?</MudText>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="MoveAsync" Disabled="busy">Confirm new time</MudButton>
+        </MudPaper>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private bool loaded;
+    private bool busy;
+    private bool byStaff;
+    private AppointmentView? appointment;
+    private List<int> practiceIds = [];
+    private SlotPicker.Choice? choice;
+    private SlotPicker? picker;
+
+    protected override async Task OnInitializedAsync()
+    {
+        appointment = await Bookings.GetAsync(Id);
+        if (appointment is not null)
+        {
+            var user = await Access.RequireUserAsync();
+            byStaff = appointment.PatientUserId != user.UserId;
+            var profile = await Discovery.GetDoctorAsync(appointment.DoctorId);
+            practiceIds = (profile?.Practices ?? [])
+                .Where(p => !byStaff || p.HospitalId == appointment.HospitalId)
+                .OrderBy(p => p.AffiliationId == appointment.AffiliationId ? 0 : 1)
+                .Select(p => p.AffiliationId).ToList();
+        }
+
+        loaded = true;
+    }
+
+    private async Task MoveAsync()
+    {
+        busy = true;
+        try
+        {
+            var result = await Bookings.RescheduleAsync(Id, choice!.AffiliationId, choice.StartUtc, choice.Rank);
+            if (Snackbar.Report(result, "Appointment moved."))
+            {
+                Navigation.NavigateTo(byStaff ? "/reception/today" : "/my/appointments");
+            }
+            else
+            {
+                choice = null;
+                if (picker is not null) await picker.ReloadAsync();
+            }
+        }
+        finally { busy = false; }
+    }
+}

@@ -1,0 +1,66 @@
+@page "/admin/departments"
+@attribute [Authorize(Roles = Roles.HospitalAdmin)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Network
+@using SmartHospital.Domain.Network
+@inject OrganisationService Organisation
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+<HospitalGate Page="this" Title="Departments">
+    <ChildContent>
+        <MudPaper Class="pa-4 mb-4">
+            <MudText Typo="Typo.h6">@(input.Id == 0 ? "Add a department" : "Edit department")</MudText>
+            <MudGrid Spacing="2" Class="align-center">
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="input.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="input.Specialty" Label="Speciality (used in search)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="12" sm="4" Class="d-flex gap-2">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync">Save</MudButton>
+                    @if (input.Id != 0)
+                    {
+                        <MudButton OnClick="() => input = new()">Cancel</MudButton>
+                    }
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+
+        <MudTable Items="departments" Dense="true" Hover="true">
+            <HeaderContent><MudTh>Name</MudTh><MudTh>Speciality</MudTh><MudTh></MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Name</MudTd>
+                <MudTd>@context.Specialty</MudTd>
+                <MudTd>
+                    <MudButton Size="Size.Small" OnClick="() => Edit(context)">Edit</MudButton>
+                    <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => DeleteAsync(context)">Delete</MudButton>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText>No departments yet.</MudText></NoRecordsContent>
+        </MudTable>
+    </ChildContent>
+</HospitalGate>
+
+@code {
+    private List<Department> departments = [];
+    private DepartmentInput input = new();
+
+    protected override string[] StaffRoles => [Roles.HospitalAdmin];
+
+    protected override async Task LoadAsync()
+    {
+        input = new();
+        departments = await Organisation.ListDepartmentsAsync(HospitalId);
+    }
+
+    private void Edit(Department d) => input = new DepartmentInput { Id = d.Id, Name = d.Name, Specialty = d.Specialty };
+
+    private async Task SaveAsync()
+    {
+        if (Snackbar.Report(await Organisation.SaveDepartmentAsync(HospitalId, input), "Department saved.")) await LoadAsync();
+    }
+
+    private async Task DeleteAsync(Department d)
+    {
+        if (!await Dialogs.ConfirmAsync("Delete department", $"Delete {d.Name}?", "Delete")) return;
+        if (Snackbar.Report(await Organisation.DeleteDepartmentAsync(HospitalId, d.Id), "Department deleted.")) await LoadAsync();
+    }
+}

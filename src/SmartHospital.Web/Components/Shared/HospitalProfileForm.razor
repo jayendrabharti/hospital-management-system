@@ -1,0 +1,39 @@
+@using SmartHospital.Application.Network
+
+<MudGrid Spacing="2">
+    <MudItem xs="12" md="8">
+        <MudTextField @bind-Value="Model.Name" Label="Hospital name" Variant="Variant.Outlined" MaxLength="150" />
+    </MudItem>
+    <MudItem xs="12" md="4">
+        <MudTextField @bind-Value="Model.City" Label="City" Variant="Variant.Outlined" MaxLength="80" />
+    </MudItem>
+    <MudItem xs="12" md="8">
+        <MudTextField @bind-Value="Model.Address" Label="Address" Variant="Variant.Outlined" MaxLength="250" />
+    </MudItem>
+    <MudItem xs="12" md="4">
+        <MudTextField @bind-Value="Model.Phone" Label="Phone" Variant="Variant.Outlined" MaxLength="30" />
+    </MudItem>
+    <MudItem xs="12">
+        <MudSelect T="string" @bind-Value="Model.TimeZoneId" Label="Time zone" Variant="Variant.Outlined">
+            @foreach (var (id, name) in Zones)
+            {
+                <MudSelectItem T="string" Value="id">@name</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="12">
+        <MudTextField @bind-Value="Model.Description" Label="Short description" Variant="Variant.Outlined"
+                      Lines="3" MaxLength="1000" />
+    </MudItem>
+</MudGrid>
+
+@code {
+    [Parameter, EditorRequired] public HospitalProfile Model { get; set; } = default!;
+
+    private static readonly List<(string Id, string Name)> Zones = TimeZoneInfo.GetSystemTimeZones()
+        .Select(z => (Id: TimeZoneInfo.TryConvertWindowsIdToIanaId(z.Id, out var iana) ? iana : z.Id, Name: z.DisplayName))
+        .DistinctBy(z => z.Id).ToList();
+
+    public static string LocalZoneId() =>
+        TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id, out var iana) ? iana : TimeZoneInfo.Local.Id;
+}

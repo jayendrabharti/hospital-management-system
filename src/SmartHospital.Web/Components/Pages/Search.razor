@@ -1,0 +1,138 @@
+@page "/search"
+@using SmartHospital.Application.Discovery
+@inject DiscoveryService Discovery
+@inject NavigationManager Navigation
+
+<PageHeader Title="Find a doctor" Subtitle="Live availability across every hospital in the network">
+    <MudButton Variant="Variant.Filled" Color="Color.Secondary" Disabled="compare.Count < 2" OnClick="OpenCompare"
+               StartIcon="@Icons.Material.Filled.CompareArrows">Compare @compare.Count selected</MudButton>
+</PageHeader>
+
+<MudPaper Class="pa-4 mb-4">
+    <MudGrid Spacing="2">
+        <MudItem xs="12" md="3">
+            <MudTextField @bind-Value="criteria.Text" Label="Name, department or hospital" Variant="Variant.Outlined"
+                          Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudSelect T="string" @bind-Value="criteria.Specialty" Label="Speciality" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var item in options?.Specialties ?? [])
+                {
+                    <MudSelectItem T="string" Value="item">@item</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudSelect T="string" @bind-Value="criteria.City" Label="City" Clearable="true" Variant="Variant.Outlined"
+                       Margin="Margin.Dense">
+                @foreach (var item in options?.Cities ?? [])
+                {
+                    <MudSelectItem T="string" Value="item">@item</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudSelect T="int?" @bind-Value="criteria.HospitalId" Label="Hospital" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var (id, name) in options?.Hospitals ?? [])
+                {
+                    <MudSelectItem T="int?" Value="id">@name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <DateField @bind-Value="criteria.From" Label="Free from" />
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <DateField @bind-Value="criteria.To" Label="Free until" />
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudSelect T="double?" @bind-Value="criteria.MinRating" Label="Doctor rating" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="double?" Value="3.5">3.5 and up</MudSelectItem>
+                <MudSelectItem T="double?" Value="4.0">4.0 and up</MudSelectItem>
+                <MudSelectItem T="double?" Value="4.5">4.5 and up</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="3" md="1">
+            <MudNumericField T="decimal?" @bind-Value="criteria.MinFee" Label="Min fee" Min="0" HideSpinButtons="true"
+                             Variant="Variant.Outlined" Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="3" md="1">
+            <MudNumericField T="decimal?" @bind-Value="criteria.MaxFee" Label="Max fee" Min="0" HideSpinButtons="true"
+                             Variant="Variant.Outlined" Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="12" sm="8" md="2">
+            <MudSelect T="SearchSort" @bind-Value="criteria.Sort" Label="Sort by" Variant="Variant.Outlined"
+                       Margin="Margin.Dense">
+                @foreach (var sort in Enum.GetValues<SearchSort>())
+                {
+                    <MudSelectItem T="SearchSort" Value="sort">@Display.Words(sort)</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="4" md="2" Class="d-flex align-center">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" OnClick="RunAsync"
+                       Disabled="busy">Search</MudButton>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (results is null || busy)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else if (results.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No doctors match these filters. Try a wider date range or remove a filter.</MudAlert>
+}
+else
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+        @results.Count result(s). Select two or three to compare them side by side.
+    </MudText>
+    <MudGrid>
+        @foreach (var card in results)
+        {
+            <MudItem xs="12" sm="6" lg="4" @key="card.AffiliationId">
+                <DoctorCardView Card="card" Compare="compare.Contains(card.AffiliationId)" CompareLocked="compare.Count >= 3"
+                                CompareChanged="value => Toggle(card.AffiliationId, value)" />
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    [SupplyParameterFromQuery] private string? Specialty { get; set; }
+    [SupplyParameterFromQuery] private string? City { get; set; }
+
+    private readonly SearchCriteria criteria = new();
+    private readonly List<int> compare = [];
+    private SearchFilters? options;
+    private List<DoctorCard>? results;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        criteria.Specialty = Specialty;
+        criteria.City = City;
+        options = await Discovery.GetFilterOptionsAsync();
+        await RunAsync();
+    }
+
+    private async Task RunAsync()
+    {
+        busy = true;
+        try { results = await Discovery.SearchDoctorsAsync(criteria); }
+        finally { busy = false; }
+    }
+
+    private void Toggle(int id, bool selected)
+    {
+        if (selected && compare.Count < 3) compare.Add(id);
+        else compare.Remove(id);
+    }
+
+    private void OpenCompare() => Navigation.NavigateTo($"/compare?ids={string.Join(',', compare)}");
+}

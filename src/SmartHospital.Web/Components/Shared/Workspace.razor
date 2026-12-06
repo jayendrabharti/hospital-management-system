@@ -1,0 +1,47 @@
+@* Where a signed-in person goes first, according to their roles. *@
+
+@if (shortcuts.Count > 0)
+{
+    <MudText Typo="Typo.h6" Class="mb-3">Your workspace</MudText>
+    <MudGrid Class="mb-5">
+        @foreach (var item in shortcuts)
+        {
+            <MudItem xs="12" sm="6" lg="3">
+                <MudPaper Class="pa-4 d-flex gap-3 align-center" Style="height:100%">
+                    <MudIcon Icon="@item.Icon" Color="Color.Secondary" Size="Size.Large" />
+                    <div>
+                        <MudLink Href="@item.Href" Typo="Typo.subtitle1"><b>@item.Title</b></MudLink>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@item.Text</MudText>
+                    </div>
+                </MudPaper>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    private sealed record Shortcut(string[] Roles, string Href, string Title, string Text, string Icon);
+
+    private static readonly Shortcut[] All =
+    [
+        new([Roles.Patient], "/my/appointments", "My appointments", "Upcoming visits and history", Icons.Material.Filled.Event),
+        new([Roles.Doctor], "/doctor/queue", "Today's queue", "Who is waiting for you", Icons.Material.Filled.Groups),
+        new([Roles.Doctor], "/doctor/availability", "Availability", "Sessions and leave", Icons.Material.Filled.EditCalendar),
+        new([Roles.Receptionist, Roles.HospitalAdmin], "/reception/today", "Today's board", "Check-ins and waiting times", Icons.Material.Filled.Dashboard),
+        new([Roles.Pharmacist], "/pharmacy/alerts", "Stock alerts", "Shortages and expiry risks", Icons.Material.Filled.NotificationImportant),
+        new([Roles.Pharmacist], "/pharmacy/requests", "Allocation requests", "Suggestions awaiting review", Icons.Material.Filled.FactCheck),
+        new([Roles.HospitalAdmin], "/admin/insights", "Insights", "Demand, waiting and utilisation", Icons.Material.Filled.Insights),
+        new([Roles.PlatformAdmin], "/platform/hospitals", "Hospital approvals", "Registrations awaiting review", Icons.Material.Filled.Verified),
+    ];
+
+    private List<Shortcut> shortcuts = [];
+
+    [CascadingParameter] private Task<AuthenticationState>? Authentication { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Authentication is null) return;
+        var user = (await Authentication).User;
+        shortcuts = All.Where(s => s.Roles.Any(user.IsInRole)).ToList();
+    }
+}

@@ -1,0 +1,150 @@
+@page "/admin/doctors"
+@attribute [Authorize(Roles = Roles.HospitalAdmin)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Network
+@using SmartHospital.Domain.Network
+@inject OrganisationService Organisation
+@inject ISnackbar Snackbar
+
+<HospitalGate Page="this" Title="Doctors">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OpenAdd" StartIcon="@Icons.Material.Filled.PersonAdd">Add doctor</MudButton>
+    </Actions>
+    <ChildContent>
+        <TemporaryPassword Account="account" Email="@accountEmail" Closed="() => account = null" />
+        <MudTable Items="affiliations" Dense="true" Hover="true" Breakpoint="Breakpoint.Md">
+            <HeaderContent>
+                <MudTh>Doctor</MudTh><MudTh>Department</MudTh><MudTh>Slot</MudTh><MudTh>Per slot</MudTh><MudTh>Fee</MudTh><MudTh>Active</MudTh><MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Doctor">@context.Doctor.FullName<br /><span class="muted">@context.Doctor.Email</span></MudTd>
+                <MudTd DataLabel="Department">@context.Department.Name</MudTd>
+                <MudTd DataLabel="Slot">@context.SlotMinutes min</MudTd>
+                <MudTd DataLabel="Per slot">@context.SlotCapacity</MudTd>
+                <MudTd DataLabel="Fee">@Display.Money(context.ConsultationFee)</MudTd>
+                <MudTd DataLabel="Active">@(context.IsActive ? "Yes" : "No")</MudTd>
+                <MudTd>
+                    <MudButton Size="Size.Small" Href="@($"/admin/doctors/{context.Id}/schedule")" Color="Color.Primary">Schedule</MudButton>
+                    <MudButton Size="Size.Small" OnClick="() => OpenEdit(context)">Edit</MudButton>
+                </MudTd>
+            </RowTemplate>
+            <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" /></PagerContent>
+        </MudTable>
+    </ChildContent>
+</HospitalGate>
+
+<MudDialog @bind-Visible="adding" Options="dialogOptions">
+    <TitleContent><MudText Typo="Typo.h6">Add a doctor</MudText></TitleContent>
+    <DialogContent>
+        <div class="d-flex gap-2 align-center">
+            <MudTextField @bind-Value="request.Email" Label="Doctor's email" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudButton Variant="Variant.Outlined" OnClick="LookupAsync">Look up</MudButton>
+        </div>
+        @if (existing is not null)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true">Already in the network: @existing.FullName. Their profile is reused.</MudAlert>
+        }
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="request.FullName" Label="Full name" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="existing is not null" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="request.Specialization" Label="Speciality" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="existing is not null" /></MudItem>
+            <MudItem xs="12" sm="8"><MudTextField @bind-Value="request.Qualifications" Label="Qualifications" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="existing is not null" /></MudItem>
+            <MudItem xs="12" sm="4"><MudNumericField @bind-Value="request.YearsExperience" Label="Years" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="existing is not null" /></MudItem>
+        </MudGrid>
+        <AffiliationFields Model="request.Settings" Departments="departments" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => adding = false">Back</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync" Disabled="busy">Add doctor</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<MudDialog @bind-Visible="editing" Options="dialogOptions">
+    <TitleContent><MudText Typo="Typo.h6">@current?.Doctor.FullName</MudText></TitleContent>
+    <DialogContent>
+        <AffiliationFields Model="settings" Departments="departments" />
+        <MudSwitch T="bool" @bind-Value="active" Label="Accepting bookings here" Color="Color.Secondary" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => editing = false">Back</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly DialogOptions dialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true };
+    private List<DoctorAffiliation> affiliations = [];
+    private List<Department> departments = [];
+    private bool adding;
+    private bool editing;
+    private bool busy;
+    private bool active;
+    private AddDoctorRequest request = new();
+    private AffiliationSettings settings = new();
+    private DoctorAffiliation? current;
+    private Doctor? existing;
+    private ProvisionedAccount? account;
+    private string? accountEmail;
+
+    protected override string[] StaffRoles => [Roles.HospitalAdmin];
+
+    protected override async Task LoadAsync()
+    {
+        affiliations = await Organisation.ListAffiliationsAsync(HospitalId);
+        departments = await Organisation.ListDepartmentsAsync(HospitalId);
+    }
+
+    private void OpenAdd()
+    {
+        request = new();
+        existing = null;
+        adding = true;
+    }
+
+    private async Task LookupAsync()
+    {
+        existing = await Organisation.FindDoctorByEmailAsync(HospitalId, request.Email);
+        if (existing is null)
+        {
+            Snackbar.Add("Not in the network yet. Fill in their details.", Severity.Info);
+            return;
+        }
+
+        request.FullName = existing.FullName;
+        request.Specialization = existing.Specialization;
+        request.Qualifications = existing.Qualifications;
+        request.YearsExperience = existing.YearsExperience;
+    }
+
+    private async Task AddAsync()
+    {
+        busy = true;
+        try
+        {
+            var result = await Organisation.AddDoctorAsync(HospitalId, request);
+            if (!Snackbar.Report(result, "Doctor added.")) return;
+            account = result.Value;
+            accountEmail = request.Email;
+            adding = false;
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private void OpenEdit(DoctorAffiliation a)
+    {
+        current = a;
+        active = a.IsActive;
+        settings = new AffiliationSettings
+        {
+            DepartmentId = a.DepartmentId, SlotMinutes = a.SlotMinutes, SlotCapacity = a.SlotCapacity, ConsultationFee = a.ConsultationFee,
+        };
+        editing = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!Snackbar.Report(await Organisation.UpdateAffiliationAsync(HospitalId, current!.Id, settings, active), "Saved.")) return;
+        editing = false;
+        await LoadAsync();
+    }
+}

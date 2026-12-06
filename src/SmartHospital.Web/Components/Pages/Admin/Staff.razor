@@ -1,0 +1,74 @@
+@page "/admin/staff"
+@attribute [Authorize(Roles = Roles.HospitalAdmin)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Network
+@using SmartHospital.Domain.Network
+@inject OrganisationService Organisation
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+<HospitalGate Page="this" Title="Staff">
+    <ChildContent>
+        <TemporaryPassword Account="account" Email="@accountEmail" Closed="() => account = null" />
+        <MudPaper Class="pa-4 mb-4">
+            <MudText Typo="Typo.h6">Add a staff member</MudText>
+            <MudGrid Spacing="2" Class="align-center">
+                <MudItem xs="12" md="3"><MudTextField @bind-Value="input.FullName" Label="Full name" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="input.Email" Label="Email" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="string" @bind-Value="input.Role" Label="Role" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var role in Roles.HospitalStaff)
+                        {
+                            <MudSelectItem T="string" Value="role">@role</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="2"><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync" Disabled="busy">Add</MudButton></MudItem>
+            </MudGrid>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">Doctors are added on the Doctors page.</MudText>
+        </MudPaper>
+
+        <MudTable Items="staff" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+            <HeaderContent><MudTh>Name</MudTh><MudTh>Email</MudTh><MudTh>Role</MudTh><MudTh></MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Name">@context.FullName</MudTd>
+                <MudTd DataLabel="Email">@context.Email</MudTd>
+                <MudTd DataLabel="Role">@context.Role</MudTd>
+                <MudTd><MudButton Size="Size.Small" Color="Color.Error" OnClick="() => RemoveAsync(context)">Remove</MudButton></MudTd>
+            </RowTemplate>
+        </MudTable>
+    </ChildContent>
+</HospitalGate>
+
+@code {
+    private List<StaffMembership> staff = [];
+    private StaffInput input = new();
+    private ProvisionedAccount? account;
+    private string? accountEmail;
+    private bool busy;
+
+    protected override string[] StaffRoles => [Roles.HospitalAdmin];
+
+    protected override async Task LoadAsync() => staff = await Organisation.ListStaffAsync(HospitalId);
+
+    private async Task AddAsync()
+    {
+        busy = true;
+        try
+        {
+            var result = await Organisation.AddStaffAsync(HospitalId, input);
+            if (!Snackbar.Report(result, "Staff member added.")) return;
+            account = result.Value;
+            accountEmail = input.Email;
+            input = new();
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task RemoveAsync(StaffMembership member)
+    {
+        if (!await Dialogs.ConfirmAsync("Remove staff", $"Remove {member.FullName} as {member.Role}?", "Remove")) return;
+        if (Snackbar.Report(await Organisation.RemoveStaffAsync(HospitalId, member.Id), "Removed.")) await LoadAsync();
+    }
+}

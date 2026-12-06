@@ -1,0 +1,140 @@
+@page "/pharmacy/requests"
+@attribute [Authorize(Roles = Roles.Pharmacist + "," + Roles.HospitalAdmin)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Inventory
+@using SmartHospital.Application.Network
+@using SmartHospital.Domain.Inventory
+@using SmartHospital.Domain.Network
+@inject AllocationService Allocations
+@inject OrganisationService Organisation
+@inject CatalogService Catalog
+@inject AccessGuard Access
+@inject ISnackbar Snackbar
+
+<HospitalGate Page="this" Title="Allocation requests">
+    <Actions>
+        <MudSwitch T="bool" Value="showAll" ValueChanged="ShowAllAsync" Label="Show handled" Color="Color.Secondary" />
+    </Actions>
+    <ChildContent>
+        <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">
+            Suggested quantities are advice. Nothing moves until a pharmacist approves it.
+        </MudAlert>
+        @if (requests.Count == 0)
+        {
+            <MudText Class="mud-text-secondary mb-4">No open requests.</MudText>
+        }
+        @foreach (var r in requests)
+        {
+            <MudPaper Class="pa-4 mb-3" Outlined="true" @key="r.Id">
+                <div class="d-flex flex-wrap justify-space-between gap-3">
+                    <div>
+                        <MudText Typo="Typo.subtitle1"><b>@r.Item.Name</b> for @r.Department.Name</MudText>
+                        <MudChip T="string" Size="Size.Small" Color="@(r.Source == AllocationSource.System ? Color.Secondary : Color.Primary)">
+                            @(r.Source == AllocationSource.System ? "System suggestion" : "Staff request")
+                        </MudChip>
+                        <MudChip T="string" Size="Size.Small">@Display.Words(r.Status)</MudChip>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@r.Reason</MudText>
+                        <MudText Typo="Typo.body2">
+                            Requested <b>@r.RequestedQty</b> @(r.Item.Unit)(s)@(r.ApprovedQty is { } q ? $" · approved {q}" : "")
+                            @(r.ReviewNote is null ? "" : $" · {r.ReviewNote}")
+                        </MudText>
+                    </div>
+                    @if (r.IsOpen && canReview)
+                    {
+                        <div class="d-flex flex-wrap gap-2 align-center">
+                            <MudNumericField T="int" Value="Quantity(r)" ValueChanged="v => quantities[r.Id] = v" Min="1" Label="Approve"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:110px" />
+                            <MudTextField T="string" Value="notes.GetValueOrDefault(r.Id)" ValueChanged="v => notes[r.Id] = v"
+                                          Label="Note / reason" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => ApproveAsync(r)" Disabled="busy">Approve and transfer</MudButton>
+                            <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="() => RejectAsync(r)" Disabled="busy">Reject</MudButton>
+                        </div>
+                    }
+                </div>
+            </MudPaper>
+        }
+
+        <MudPaper Class="pa-4 mt-4">
+            <MudText Typo="Typo.h6">New request</MudText>
+            <MudGrid Spacing="2" Class="align-center">
+                <MudItem xs="12" md="3">
+                    <MudSelect T="int" @bind-Value="departmentId" Label="Department" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="int" Value="0" Disabled="true">Choose…</MudSelectItem>
+                        @foreach (var d in departments)
+                        {
+                            <MudSelectItem T="int" Value="d.Id">@d.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="int" @bind-Value="itemId" Label="Item" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="int" Value="0" Disabled="true">Choose…</MudSelectItem>
+                        @foreach (var i in items)
+                        {
+                            <MudSelectItem T="int" Value="i.Id">@i.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="4" md="1"><MudNumericField @bind-Value="newQuantity" Label="Qty" Min="1" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="8" md="3"><MudTextField @bind-Value="newReason" Label="Reason" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="300" /></MudItem>
+                <MudItem xs="12" md="2"><MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="CreateAsync">Submit</MudButton></MudItem>
+            </MudGrid>
+        </MudPaper>
+    </ChildContent>
+</HospitalGate>
+
+@code {
+    private List<AllocationRequest> requests = [];
+    private List<Department> departments = [];
+    private List<InventoryItem> items = [];
+    private readonly Dictionary<int, int> quantities = [];
+    private readonly Dictionary<int, string> notes = [];
+    private bool showAll;
+    private bool canReview;
+    private bool busy;
+    private int departmentId;
+    private int itemId;
+    private int newQuantity = 1;
+    private string? newReason;
+
+    protected override string[] StaffRoles => [Roles.Pharmacist, Roles.HospitalAdmin];
+    protected override RealtimeEventType[] LiveEvents => [RealtimeEventType.AllocationRequestChanged];
+
+    protected override async Task LoadAsync()
+    {
+        canReview = await Access.HasHospitalAccessAsync(HospitalId, Roles.Pharmacist);
+        requests = await Allocations.ListAsync(HospitalId, showAll);
+        departments = await Organisation.ListDepartmentsAsync(HospitalId);
+        items = await Catalog.ListAsync();
+    }
+
+    private Task ShowAllAsync(bool value)
+    {
+        showAll = value;
+        return LoadAsync();
+    }
+
+    private int Quantity(AllocationRequest r) => quantities.GetValueOrDefault(r.Id, r.RequestedQty);
+
+    private async Task ApproveAsync(AllocationRequest r) => await ActAsync(
+        () => Allocations.ApproveAsync(HospitalId, r.Id, Quantity(r), notes.GetValueOrDefault(r.Id)), "Approved and transferred.");
+
+    private async Task RejectAsync(AllocationRequest r) => await ActAsync(
+        () => Allocations.RejectAsync(HospitalId, r.Id, notes.GetValueOrDefault(r.Id) ?? ""), "Request rejected.");
+
+    private async Task CreateAsync()
+    {
+        await ActAsync(() => Allocations.CreateAsync(HospitalId, departmentId, itemId, newQuantity, newReason), "Request submitted.");
+    }
+
+    private async Task ActAsync(Func<Task<Result>> action, string success)
+    {
+        busy = true;
+        try
+        {
+            Snackbar.Report(await action(), success);
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+}

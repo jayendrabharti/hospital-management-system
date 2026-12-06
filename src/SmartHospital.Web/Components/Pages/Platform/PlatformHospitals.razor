@@ -1,0 +1,57 @@
+@page "/platform/hospitals"
+@attribute [Authorize(Roles = Roles.PlatformAdmin)]
+@using SmartHospital.Application.Network
+@using SmartHospital.Domain.Network
+@inject HospitalService Hospitals
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+<PageHeader Title="Hospital approvals" Subtitle="Only approved hospitals appear in search." />
+
+@if (items is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else
+{
+    <MudTable Items="items" Hover="true" Breakpoint="Breakpoint.Md">
+        <HeaderContent><MudTh>Hospital</MudTh><MudTh>City</MudTh><MudTh>Phone</MudTh><MudTh>Registered</MudTh><MudTh>Status</MudTh><MudTh></MudTh></HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Hospital"><b>@context.Name</b><br /><span class="muted">@context.Address</span></MudTd>
+            <MudTd DataLabel="City">@context.City</MudTd>
+            <MudTd DataLabel="Phone">@context.Phone</MudTd>
+            <MudTd DataLabel="Registered">@context.CreatedAtUtc.ToString("d MMM yyyy")</MudTd>
+            <MudTd DataLabel="Status">
+                <MudChip T="string" Size="Size.Small" Color="@(context.Status switch { HospitalStatus.Approved => Color.Success, HospitalStatus.Pending => Color.Warning, _ => Color.Error })">
+                    @context.Status
+                </MudChip>
+            </MudTd>
+            <MudTd>
+                @if (context.Status != HospitalStatus.Approved)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Secondary" OnClick="() => SetAsync(context, HospitalStatus.Approved)">Approve</MudButton>
+                }
+                @if (context.Status != HospitalStatus.Suspended)
+                {
+                    <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => SetAsync(context, HospitalStatus.Suspended)">Suspend</MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private List<Hospital>? items;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => items = await Hospitals.ListForPlatformAsync();
+
+    private async Task SetAsync(Hospital hospital, HospitalStatus status)
+    {
+        if (status == HospitalStatus.Suspended
+            && !await Dialogs.ConfirmAsync("Suspend hospital", $"{hospital.Name} will disappear from search.", "Suspend")) return;
+        Snackbar.Report(await Hospitals.SetStatusAsync(hospital.Id, status), $"{hospital.Name}: {status}.");
+        await LoadAsync();
+    }
+}

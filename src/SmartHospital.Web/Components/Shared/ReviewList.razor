@@ -1,0 +1,18 @@
+@using SmartHospital.Application.Discovery
+
+@if (Reviews.Count == 0)
+{
+    <MudText Class="mud-text-secondary">No reviews yet.</MudText>
+}
+@foreach (var review in Reviews)
+{
+    <MudPaper Class="pa-3 mb-2" Outlined="true">
+        <span class="rating-badge"><span class="star">@(new string('★', review.Stars))</span><span class="muted">@(new string('★', 5 - review.Stars))</span></span>
+        <MudText Typo="Typo.body2">@(review.Comment ?? "Rated without a comment.")</MudText>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">Verified visit · @review.AtUtc.ToString("d MMM yyyy")</MudText>
+    </MudPaper>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Review> Reviews { get; set; } = [];
+}

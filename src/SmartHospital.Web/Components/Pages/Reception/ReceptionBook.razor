@@ -1,0 +1,143 @@
+@page "/reception/book"
+@attribute [Authorize(Roles = Roles.Receptionist + "," + Roles.HospitalAdmin)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Appointments
+@using SmartHospital.Application.Network
+@using SmartHospital.Domain.Network
+@inject PatientService Patients
+@inject OrganisationService Organisation
+@inject BookingService Bookings
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+<HospitalGate Page="this" Title="Book for a patient">
+    <MudPaper Class="pa-4 mb-4">
+        <MudText Typo="Typo.h6">1. Patient</MudText>
+        @if (patient is not null)
+        {
+            <div class="d-flex gap-3 align-center">
+                <MudText><b>@patient.FullName</b> · @patient.Phone</MudText>
+                <MudButton Size="Size.Small" OnClick="() => patient = null">Change</MudButton>
+            </div>
+        }
+        else
+        {
+            <div class="d-flex gap-3 align-center">
+                <MudTextField @bind-Value="term" Label="Name or phone (or an exact email)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="SearchAsync">Search</MudButton>
+                <MudButton Variant="Variant.Text" OnClick="() => adding = !adding">New walk-in</MudButton>
+            </div>
+            @if (found is not null)
+            {
+                @if (found.Count == 0)
+                {
+                    <MudText Class="mud-text-secondary">No match. Register them as a walk-in.</MudText>
+                }
+                @foreach (var match in found)
+                {
+                    <MudButton Variant="Variant.Text" Class="d-block" OnClick="() => patient = match">@match.FullName · @match.Phone</MudButton>
+                }
+            }
+            @if (adding)
+            {
+                <MudPaper Class="pa-3 mt-3" Outlined="true">
+                    <PatientForm Model="walkIn" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" Class="mt-2" OnClick="RegisterAsync">Register walk-in</MudButton>
+                </MudPaper>
+            }
+        }
+    </MudPaper>
+
+    @if (patient is not null)
+    {
+        <MudPaper Class="pa-4 mb-4">
+            <MudText Typo="Typo.h6">2. Doctor</MudText>
+            <MudSelect T="int" Value="affiliationId" ValueChanged="ChooseDoctor" Label="Doctor" Variant="Variant.Outlined">
+                <MudSelectItem T="int" Value="0" Disabled="true">Choose…</MudSelectItem>
+                @foreach (var a in affiliations)
+                {
+                    <MudSelectItem T="int" Value="a.Id">@a.Department.Name · @a.Doctor.FullName</MudSelectItem>
+                }
+            </MudSelect>
+        </MudPaper>
+    }
+
+    @if (patient is not null && affiliationId > 0)
+    {
+        <MudText Typo="Typo.h6" Class="mb-2">3. Time</MudText>
+        <SlotPicker @ref="picker" AffiliationIds="selectedIds" PatientId="patient.Id" @bind-Selected="choice" />
+    }
+
+    @if (patient is not null && choice is not null)
+    {
+        <MudPaper Class="pa-4 mt-4" Elevation="3">
+            <MudText Class="mb-2">Book <b>@patient.FullName</b> on <b>@Display.When(choice.LocalStart)</b>?</MudText>
+            <MudTextField @bind-Value="reason" Label="Reason (optional)" Variant="Variant.Outlined" MaxLength="500" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" OnClick="BookAsync" Disabled="busy">Confirm booking</MudButton>
+        </MudPaper>
+    }
+</HospitalGate>
+
+@code {
+    private string term = "";
+    private List<Patient>? found;
+    private Patient? patient;
+    private bool adding;
+    private PatientInput walkIn = new();
+    private List<DoctorAffiliation> affiliations = [];
+    private int affiliationId;
+    private int[] selectedIds = [];
+    private SlotPicker.Choice? choice;
+    private SlotPicker? picker;
+    private string? reason;
+    private bool busy;
+
+    protected override string[] StaffRoles => [Roles.Receptionist, Roles.HospitalAdmin];
+
+    protected override async Task LoadAsync()
+    {
+        affiliations = (await Organisation.ListAffiliationsAsync(HospitalId)).Where(a => a.IsActive).ToList();
+        patient = null;
+        affiliationId = 0;
+        choice = null;
+        found = null;
+    }
+
+    private async Task SearchAsync() => found = await Patients.SearchForHospitalAsync(HospitalId, term);
+
+    private async Task RegisterAsync()
+    {
+        var result = await Patients.RegisterWalkInAsync(HospitalId, walkIn);
+        if (!Snackbar.Report(result, "Walk-in registered.")) return;
+        patient = new Patient { Id = result.Value, FullName = walkIn.FullName, Phone = walkIn.Phone };
+        walkIn = new();
+        adding = false;
+    }
+
+    private void ChooseDoctor(int id)
+    {
+        affiliationId = id;
+        selectedIds = [id];
+        choice = null;
+    }
+
+    private async Task BookAsync()
+    {
+        busy = true;
+        try
+        {
+            var result = await Bookings.BookAsync(new BookingRequest(
+                choice!.AffiliationId, choice.StartUtc, reason, patient!.Id, choice.Rank));
+            if (Snackbar.Report(result, "Appointment booked."))
+            {
+                Navigation.NavigateTo("/reception/today");
+            }
+            else
+            {
+                choice = null;
+                if (picker is not null) await picker.ReloadAsync();
+            }
+        }
+        finally { busy = false; }
+    }
+}

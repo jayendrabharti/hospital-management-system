@@ -1,0 +1,103 @@
+@page "/pharmacy/alerts"
+@attribute [Authorize(Roles = Roles.Pharmacist + "," + Roles.HospitalAdmin)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Inventory
+@using SmartHospital.Domain.Operations
+@inject AlertService Alerts_
+@inject AccessGuard Access
+@inject ISnackbar Snackbar
+
+<HospitalGate Page="this" Title="Inventory alerts">
+    <Actions>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="RecheckAsync" Disabled="busy"
+                   StartIcon="@Icons.Material.Filled.Refresh">Re-check stock</MudButton>
+    </Actions>
+    <ChildContent>
+        <MudChipSet T="string" @bind-SelectedValue="type" SelectionMode="SelectionMode.ToggleSelection" Class="mb-3">
+            @foreach (var option in Enum.GetValues<AlertType>())
+            {
+                <MudChip T="string" Value="@option.ToString()" Variant="Variant.Outlined">
+                    @Display.Words(option) (@alerts.Count(a => a.Type == option))
+                </MudChip>
+            }
+        </MudChipSet>
+        @if (!Rows.Any())
+        {
+            <MudAlert Severity="Severity.Success">No open alerts.</MudAlert>
+        }
+        @foreach (var alert in Rows)
+        {
+            <MudAlert Severity="Display.SeverityOf(alert.Severity)" Class="mb-2" @key="alert.Id">
+                <div class="d-flex flex-wrap justify-space-between align-center gap-3">
+                    <div>
+                        <b>@Display.Words(alert.Type)</b>@(alert.Status == AlertStatus.Acknowledged ? " · acknowledged" : "")<br />
+                        @alert.Message
+                        @if (alert.SuggestedQty is > 0)
+                        {
+                            <br />
+                            <i>Suggested replenishment: @alert.SuggestedQty</i>
+                        }
+                    </div>
+                    @if (canAct)
+                    {
+                        <div class="d-flex gap-2">
+                            @if (alert.Status == AlertStatus.Open)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="() => AcknowledgeAsync(alert.Id)">Acknowledge</MudButton>
+                            }
+                            @if (alert.Type == AlertType.UnusualConsumption)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => ResolveAsync(alert.Id)">Dismiss</MudButton>
+                            }
+                        </div>
+                    }
+                </div>
+            </MudAlert>
+        }
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+            Stock alerts close by themselves once the shortage or expiry risk is gone.
+        </MudText>
+    </ChildContent>
+</HospitalGate>
+
+@code {
+    private List<InventoryAlert> alerts = [];
+    private string? type;
+    private bool canAct;
+    private bool busy;
+
+    protected override string[] StaffRoles => [Roles.Pharmacist, Roles.HospitalAdmin];
+    protected override RealtimeEventType[] LiveEvents => [RealtimeEventType.AlertRaised];
+
+    private IEnumerable<InventoryAlert> Rows => alerts.Where(a => type is null || a.Type.ToString() == type);
+
+    protected override async Task LoadAsync()
+    {
+        canAct = await Access.HasHospitalAccessAsync(HospitalId, Roles.Pharmacist);
+        alerts = await Alerts_.ListAsync(HospitalId);
+    }
+
+    private async Task RecheckAsync()
+    {
+        busy = true;
+        try
+        {
+            await Alerts_.RefreshAsync(HospitalId);
+            await LoadAsync();
+            Snackbar.Add("Stock re-checked.", Severity.Success);
+        }
+        finally { busy = false; }
+    }
+
+    private async Task AcknowledgeAsync(int id)
+    {
+        Snackbar.Report(await Alerts_.AcknowledgeAsync(HospitalId, id), "Acknowledged.");
+        await LoadAsync();
+    }
+
+    private async Task ResolveAsync(int id)
+    {
+        Snackbar.Report(await Alerts_.ResolveAsync(HospitalId, id), "Dismissed.");
+        await LoadAsync();
+    }
+}

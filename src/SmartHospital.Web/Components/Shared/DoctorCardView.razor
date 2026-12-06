@@ -1,0 +1,43 @@
+@using SmartHospital.Application.Discovery
+
+<MudCard Class="d-flex flex-column" Style="height:100%" Elevation="1">
+    <MudCardContent Class="flex-grow-1">
+        <div class="d-flex justify-space-between align-start gap-2">
+            <div>
+                <MudLink Href="@($"/doctors/{Card.DoctorId}")" Typo="Typo.h6">@Card.DoctorName</MudLink>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    @Card.Specialization · @Card.YearsExperience yrs
+                </MudText>
+            </div>
+            <RatingBadge Value="Card.DoctorRating" Count="Card.DoctorRatingCount" />
+        </div>
+        <div class="mt-3">
+            <MudLink Href="@($"/hospitals/{Card.HospitalId}")" Typo="Typo.subtitle2">@Card.HospitalName</MudLink>
+            <MudText Typo="Typo.body2">
+                @Card.City · @Card.DepartmentName · <RatingBadge Value="Card.HospitalRating" Count="Card.HospitalRatingCount" />
+            </MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                Fee @Display.Money(Card.Fee) · Typical wait @Display.Minutes(Card.HospitalWaitMinutes)
+            </MudText>
+        </div>
+        <MudText Typo="Typo.subtitle2" Class="mt-3" Color="@(Card.NextSlotUtc is null ? Color.Default : Color.Secondary)">
+            @(Card.NextSlotLocal is { } next ? $"Next free: {Display.When(next)}" : "No free slots in this period")
+        </MudText>
+    </MudCardContent>
+    <MudCardActions Class="px-4 pb-3 d-flex justify-space-between flex-wrap">
+        <MudButton Href="@($"/book/{Card.AffiliationId}")" Variant="Variant.Filled" Color="Color.Primary"
+                   Disabled="Card.NextSlotUtc is null">Book</MudButton>
+        @if (CompareChanged.HasDelegate)
+        {
+            <MudCheckBox T="bool" Value="Compare" ValueChanged="CompareChanged" Label="Compare" Dense="true"
+                         Disabled="CompareLocked && !Compare" />
+        }
+    </MudCardActions>
+</MudCard>
+
+@code {
+    [Parameter, EditorRequired] public DoctorCard Card { get; set; } = default!;
+    [Parameter] public bool Compare { get; set; }
+    [Parameter] public bool CompareLocked { get; set; }
+    [Parameter] public EventCallback<bool> CompareChanged { get; set; }
+}

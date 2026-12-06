@@ -1,0 +1,119 @@
+@page "/pharmacy/forecast"
+@attribute [Authorize(Roles = Roles.Pharmacist + "," + Roles.HospitalAdmin)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Ai
+@inject ForecastService Forecasts
+@inject ISnackbar Snackbar
+
+<HospitalGate Page="this" Title="Demand forecast">
+    <Actions>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="RecomputeAsync" Disabled="busy"
+                   StartIcon="@Icons.Material.Filled.Refresh">@(busy ? "Computing…" : "Recompute now")</MudButton>
+    </Actions>
+    <ChildContent>
+        @if (options.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info">Add departments to start forecasting.</MudAlert>
+        }
+        else
+        {
+            <MudSelect T="string" Value="selectedKey" ValueChanged="SelectAsync" Label="Series" Variant="Variant.Outlined"
+                       Style="max-width:520px" Class="mb-4">
+                @foreach (var option in options)
+                {
+                    <MudSelectItem T="string" Value="Key(option)">@option.Label</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (view is null)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+            }
+            else if (view.Summary is null)
+            {
+                <MudAlert Severity="Severity.Info">No forecast yet for this series: there is no activity to learn from, or it has not been computed.</MudAlert>
+            }
+            else
+            {
+                <MudGrid Class="mb-3">
+                    <MudItem xs="12" sm="4">
+                        <StatTile Label="Next 14 days" Value="@view.Forecast.Sum(f => f.Value).ToString("0")"
+                                  Caption="@(selected?.ItemId is null ? "expected appointments" : "expected units used")" />
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <StatTile Label="Backtest error (MAPE)"
+                                  Value="@(view.Summary.BacktestMape is { } mape ? Display.Percent(mape) : "—")"
+                                  Caption="Average miss on 14 held-back days. Small daily counts raise it." />
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <StatTile Label="Model in use" Value="@(view.Summary.Method == ForecastMethod.Ssa ? "SSA" : "Weekday avg")"
+                                  Caption="Whichever of ML.NET SSA and the weekday average predicted recent weeks better for this series." />
+                    </MudItem>
+                </MudGrid>
+
+                <MudPaper Class="pa-3 mb-4">
+                    <ForecastChart @key="selectedKey" History="view.History" Forecast="view.Forecast" Backtest="view.Backtest" />
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        Shaded area: 95% range. Computed @Display.When(HospitalTime.ToLocal(view.Summary.GeneratedAtUtc, Hospital!.TimeZoneId)).
+                    </MudText>
+                </MudPaper>
+
+                <MudExpansionPanels>
+                    <MudExpansionPanel Text="Forecast as a table">
+                        <MudSimpleTable Dense="true" Elevation="0">
+                            <thead><tr><th>Date</th><th>Expected</th><th>Likely range</th></tr></thead>
+                            <tbody>
+                            @foreach (var f in view.Forecast)
+                            {
+                                <tr><td>@Display.Day(f.Date)</td><td>@f.Value.ToString("0.0")</td><td>@f.Lower.ToString("0") – @Math.Ceiling(f.Upper)</td></tr>
+                            }
+                            </tbody>
+                        </MudSimpleTable>
+                    </MudExpansionPanel>
+                </MudExpansionPanels>
+            }
+        }
+    </ChildContent>
+</HospitalGate>
+
+@code {
+    private List<SeriesOption> options = [];
+    private SeriesOption? selected;
+    private string selectedKey = "";
+    private ForecastView? view;
+    private bool busy;
+
+    protected override string[] StaffRoles => [Roles.Pharmacist, Roles.HospitalAdmin];
+
+    private static string Key(SeriesOption o) => $"{o.DepartmentId}:{o.ItemId}";
+
+    protected override async Task LoadAsync()
+    {
+        options = await Forecasts.ListSeriesAsync(HospitalId);
+        if (options.Count == 0) return;
+        var wanted = options.FirstOrDefault(o => Key(o) == selectedKey)
+                     ?? options.FirstOrDefault(o => o.ItemName?.Contains("Hydrocortisone") == true && o.DepartmentName == "Dermatology")
+                     ?? options[0];
+        await SelectAsync(Key(wanted));
+    }
+
+    private async Task SelectAsync(string key)
+    {
+        selectedKey = key;
+        selected = options.First(o => Key(o) == key);
+        view = null;
+        view = await Forecasts.GetViewAsync(HospitalId, selected.DepartmentId, selected.ItemId);
+    }
+
+    private async Task RecomputeAsync()
+    {
+        busy = true;
+        try
+        {
+            await Forecasts.RecomputeAsync(HospitalId);
+            await SelectAsync(selectedKey);
+            Snackbar.Add("Forecasts and alerts updated.", Severity.Success);
+        }
+        finally { busy = false; }
+    }
+}

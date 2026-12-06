@@ -1,0 +1,146 @@
+@using SmartHospital.Application.Scheduling
+@using SmartHospital.Domain.Network
+@inject ScheduleService Schedules
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+<MudPaper Class="pa-4 mb-4">
+    <MudText Typo="Typo.h6">@Affiliation.Hospital.Name · @Affiliation.Department.Name</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+        @Affiliation.SlotMinutes-minute slots, @Affiliation.SlotCapacity patient(s) per slot
+    </MudText>
+
+    <MudText Typo="Typo.subtitle2">Weekly sessions</MudText>
+    @if (Templates.Count == 0)
+    {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">No weekly sessions yet.</MudText>
+    }
+    else
+    {
+        <MudSimpleTable Dense="true" Elevation="0">
+            <thead><tr><th>Day</th><th>Time</th><th>From</th><th>Until</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var t in Templates)
+            {
+                <tr>
+                    <td>@t.DayOfWeek</td>
+                    <td>@Display.Time(t.StartTime)–@Display.Time(t.EndTime)</td>
+                    <td>@Display.Day(t.EffectiveFrom)</td>
+                    <td>@(t.EffectiveTo is { } until ? Display.Day(until) : "Ongoing")</td>
+                    <td><MudButton Size="Size.Small" Color="Color.Error" OnClick="() => EndAsync(t.Id)">End</MudButton></td>
+                </tr>
+            }
+            </tbody>
+        </MudSimpleTable>
+    }
+
+    <MudGrid Spacing="2" Class="mt-2 align-center">
+        <MudItem xs="12" sm="3">
+            <MudSelect T="DayOfWeek" @bind-Value="session.Day" Label="Day" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var day in Enum.GetValues<DayOfWeek>())
+                {
+                    <MudSelectItem T="DayOfWeek" Value="day">@day</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" sm="2"><TimeField @bind-Value="start" Label="Starts" /></MudItem>
+        <MudItem xs="6" sm="2"><TimeField @bind-Value="end" Label="Ends" /></MudItem>
+        <MudItem xs="6" sm="3"><DateField @bind-Value="from" Label="Effective from" /></MudItem>
+        <MudItem xs="6" sm="2"><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync">Add session</MudButton></MudItem>
+    </MudGrid>
+
+    <MudText Typo="Typo.subtitle2" Class="mt-4">One-off extra session</MudText>
+    <MudGrid Spacing="2" Class="align-center">
+        <MudItem xs="12" sm="3"><DateField @bind-Value="extraDate" Label="Date" /></MudItem>
+        <MudItem xs="6" sm="2"><TimeField @bind-Value="extraStart" Label="Starts" /></MudItem>
+        <MudItem xs="6" sm="2"><TimeField @bind-Value="extraEnd" Label="Ends" /></MudItem>
+        <MudItem xs="12" sm="3"><MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="AddExtraAsync">Add extra session</MudButton></MudItem>
+    </MudGrid>
+
+    @if (Exceptions.Count > 0)
+    {
+        <MudText Typo="Typo.subtitle2" Class="mt-4">Upcoming leave and extra sessions</MudText>
+        <div class="slot-grid">
+            @foreach (var e in Exceptions)
+            {
+                <MudChip T="string" Color="@(e.Type == ScheduleExceptionType.Leave ? Color.Error : Color.Secondary)"
+                         OnClose="_ => RemoveAsync(e.Id)">
+                    @(e.Type == ScheduleExceptionType.Leave ? "Leave" : "Extra") · @Display.Day(e.Date)
+                    @(e.StartTime is { } s && e.EndTime is { } f ? $" {Display.Time(s)}–{Display.Time(f)}" : "")
+                </MudChip>
+            }
+        </div>
+    }
+
+    <ImpactList Items="affected" />
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public DoctorAffiliation Affiliation { get; set; } = default!;
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private readonly TemplateInput session = new();
+    private TimeOnly? start = new TimeOnly(9, 0);
+    private TimeOnly? end = new TimeOnly(13, 0);
+    private DateOnly? from = DateOnly.FromDateTime(DateTime.Today);
+    private DateOnly? extraDate = DateOnly.FromDateTime(DateTime.Today.AddDays(1));
+    private TimeOnly? extraStart = new TimeOnly(17, 0);
+    private TimeOnly? extraEnd = new TimeOnly(19, 0);
+    private List<AffectedAppointment> affected = [];
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+
+    private List<ScheduleTemplate> Templates => Affiliation.Templates
+        .Where(t => t.EffectiveTo is null || t.EffectiveTo >= Today)
+        .OrderBy(t => ((int)t.DayOfWeek + 6) % 7).ThenBy(t => t.StartTime).ToList();
+
+    private List<ScheduleException> Exceptions => Affiliation.Exceptions
+        .Where(e => e.Date >= Today).OrderBy(e => e.Date).ToList();
+
+    private async Task AddAsync()
+    {
+        if (start is null || end is null || from is null)
+        {
+            Snackbar.Add("Fill in the start, end and date.", Severity.Warning);
+            return;
+        }
+
+        session.AffiliationId = Affiliation.Id;
+        session.Start = start.Value;
+        session.End = end.Value;
+        session.EffectiveFrom = from.Value;
+        if (Snackbar.Report(await Schedules.AddTemplateAsync(session), "Session added.")) await Changed.InvokeAsync();
+    }
+
+    private async Task EndAsync(int templateId)
+    {
+        if (!await Dialogs.ConfirmAsync("End weekly session",
+                "The session stops after today. Patients booked into later dates will be asked to reschedule.", "End session")) return;
+        var result = await Schedules.EndTemplateAsync(templateId);
+        if (Snackbar.Report(result, "Session ended."))
+        {
+            affected = result.Value;
+            await Changed.InvokeAsync();
+        }
+    }
+
+    private async Task AddExtraAsync()
+    {
+        if (extraDate is null || extraStart is null || extraEnd is null)
+        {
+            Snackbar.Add("Fill in the date and times.", Severity.Warning);
+            return;
+        }
+
+        var result = await Schedules.AddExtraSessionAsync(new ExtraSessionInput
+        {
+            AffiliationId = Affiliation.Id, Date = extraDate.Value, Start = extraStart.Value, End = extraEnd.Value,
+        });
+        if (Snackbar.Report(result, "Extra session added.")) await Changed.InvokeAsync();
+    }
+
+    private async Task RemoveAsync(int exceptionId)
+    {
+        if (Snackbar.Report(await Schedules.RemoveExceptionAsync(exceptionId), "Removed.")) await Changed.InvokeAsync();
+    }
+}

@@ -1,0 +1,130 @@
+@page "/reception/today"
+@attribute [Authorize(Roles = Roles.Receptionist + "," + Roles.HospitalAdmin)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Appointments
+@inject QueueService Queue
+@inject BookingService Bookings
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+<HospitalGate Page="this" Title="Today's board">
+    <Actions>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LoadAsync" StartIcon="@Icons.Material.Filled.Refresh">Refresh</MudButton>
+        <MudButton Href="/reception/book" Variant="Variant.Filled" Color="Color.Primary">Book for a patient</MudButton>
+    </Actions>
+    <ChildContent>
+        @if (board is not null)
+        {
+            <MudGrid Class="mb-4">
+                <MudItem xs="6" md="2"><StatTile Label="Booked today" Value="@board.Appointments.Count.ToString()" /></MudItem>
+                <MudItem xs="6" md="2"><StatTile Label="Waiting" Value="@board.Count(AppointmentStatus.CheckedIn).ToString()" /></MudItem>
+                <MudItem xs="6" md="2"><StatTile Label="With doctor" Value="@board.Count(AppointmentStatus.InProgress).ToString()" /></MudItem>
+                <MudItem xs="6" md="2"><StatTile Label="Completed" Value="@board.Count(AppointmentStatus.Completed).ToString()" /></MudItem>
+                <MudItem xs="6" md="2"><StatTile Label="No-shows" Value="@board.Count(AppointmentStatus.NoShow).ToString()" /></MudItem>
+                <MudItem xs="6" md="2"><StatTile Label="Average wait" Value="@Display.Minutes(board.AverageWaitMinutes)" /></MudItem>
+            </MudGrid>
+
+            @if (moving.Count > 0)
+            {
+                <MudPaper Class="pa-4 mb-4" Outlined="true">
+                    <MudText Typo="Typo.h6" Color="Color.Error">Needs a new time (@moving.Count)</MudText>
+                    @foreach (var a in moving.Take(10))
+                    {
+                        <div class="d-flex flex-wrap justify-space-between align-center gap-2">
+                            <MudText>@Display.When(a.LocalStart) · @a.PatientName (@a.PatientPhone) · @a.DoctorName</MudText>
+                            <MudButton Size="Size.Small" Href="@($"/my/appointments/{a.Id}/reschedule")" Color="Color.Primary">Reschedule</MudButton>
+                        </div>
+                    }
+                </MudPaper>
+            }
+
+            <MudTable Items="Rows" Hover="true" Dense="true" Breakpoint="Breakpoint.Md">
+                <ToolBarContent>
+                    <MudTextField @bind-Value="filter" Immediate="true" Placeholder="Filter by patient, doctor or department"
+                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+                    <MudSpacer />
+                    <MudSwitch T="bool" @bind-Value="openOnly" Label="Open visits only" Color="Color.Secondary" />
+                </ToolBarContent>
+                <HeaderContent>
+                    <MudTh>Time</MudTh><MudTh>Patient</MudTh><MudTh>Doctor</MudTh><MudTh>Department</MudTh>
+                    <MudTh>Status</MudTh><MudTh>Waiting</MudTh><MudTh></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Time">@Display.Time(context.LocalStart)</MudTd>
+                    <MudTd DataLabel="Patient">@context.PatientName<br /><span class="muted">@context.PatientPhone</span></MudTd>
+                    <MudTd DataLabel="Doctor">@context.DoctorName</MudTd>
+                    <MudTd DataLabel="Department">@context.DepartmentName</MudTd>
+                    <MudTd DataLabel="Status"><StatusChip Status="context.Status" /></MudTd>
+                    <MudTd DataLabel="Waiting">@Waiting(context)</MudTd>
+                    <MudTd>
+                        @if (context.Status == AppointmentStatus.Confirmed)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Secondary" OnClick="() => CheckInAsync(context.Id)">Check in</MudButton>
+                            <MudButton Size="Size.Small" Href="@($"/my/appointments/{context.Id}/reschedule")">Move</MudButton>
+                        }
+                        @if (context.Status is AppointmentStatus.Confirmed or AppointmentStatus.CheckedIn)
+                        {
+                            @if (context.StartUtc < DateTime.UtcNow)
+                            {
+                                <MudButton Size="Size.Small" Color="Color.Warning" OnClick="() => NoShowAsync(context.Id)">No-show</MudButton>
+                            }
+                            <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => CancelAsync(context)">Cancel</MudButton>
+                        }
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent><MudText>Nothing to show.</MudText></NoRecordsContent>
+                <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" /></PagerContent>
+            </MudTable>
+        }
+    </ChildContent>
+</HospitalGate>
+
+@code {
+    private DayBoard? board;
+    private List<AppointmentView> moving = [];
+    private string filter = "";
+    private bool openOnly = true;
+
+    protected override string[] StaffRoles => [Roles.Receptionist, Roles.HospitalAdmin];
+    protected override RealtimeEventType[] LiveEvents => [RealtimeEventType.AppointmentChanged];
+
+    private IEnumerable<AppointmentView> Rows => board!.Appointments.Where(a =>
+        (!openOnly || a.Status is AppointmentStatus.Confirmed or AppointmentStatus.CheckedIn or AppointmentStatus.InProgress)
+        && (filter.Length == 0
+            || a.PatientName.Contains(filter, StringComparison.OrdinalIgnoreCase)
+            || a.DoctorName.Contains(filter, StringComparison.OrdinalIgnoreCase)
+            || a.DepartmentName.Contains(filter, StringComparison.OrdinalIgnoreCase)));
+
+    protected override async Task LoadAsync()
+    {
+        board = await Queue.GetBoardAsync(HospitalId);
+        moving = await Queue.GetNeedingRescheduleAsync(HospitalId);
+    }
+
+    private static string Waiting(AppointmentView a)
+    {
+        if (a.WaitTime is { } done) return $"{done.TotalMinutes:0} min";
+        if (a.Status != AppointmentStatus.CheckedIn) return "—";
+        var readyAt = a.CheckedInAtUtc > a.StartUtc ? a.CheckedInAtUtc.Value : a.StartUtc;
+        return $"{Math.Max(0, (DateTime.UtcNow - readyAt).TotalMinutes):0} min so far";
+    }
+
+    private async Task CheckInAsync(int id)
+    {
+        Snackbar.Report(await Queue.CheckInAsync(id), "Checked in.");
+        await LoadAsync();
+    }
+
+    private async Task NoShowAsync(int id)
+    {
+        Snackbar.Report(await Queue.MarkNoShowAsync(id), "Marked as no-show.");
+        await LoadAsync();
+    }
+
+    private async Task CancelAsync(AppointmentView a)
+    {
+        if (!await Dialogs.ConfirmAsync("Cancel appointment", $"Cancel {a.PatientName}'s visit with {a.DoctorName}?", "Cancel appointment")) return;
+        Snackbar.Report(await Bookings.CancelAsync(a.Id, "Cancelled at reception"), "Appointment cancelled.");
+        await LoadAsync();
+    }
+}

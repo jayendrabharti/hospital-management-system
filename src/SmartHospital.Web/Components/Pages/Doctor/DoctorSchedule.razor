@@ -1,0 +1,90 @@
+@page "/doctor/schedule"
+@attribute [Authorize(Roles = Roles.Doctor)]
+@inherits LiveComponentBase
+@using SmartHospital.Application.Scheduling
+@inject ScheduleService Schedules
+@inject AccessGuard Access
+
+<PageHeader Title="My schedule" Subtitle="Every hospital in one place">
+    <MudButton Variant="Variant.Text" OnClick="() => ShiftAsync(-7)">Previous week</MudButton>
+    <MudButton Variant="Variant.Outlined" OnClick="() => ShiftAsync(-offset)">This week</MudButton>
+    <MudButton Variant="Variant.Text" OnClick="() => ShiftAsync(7)">Next week</MudButton>
+</PageHeader>
+
+<MudText Typo="Typo.subtitle1" Class="mb-3">@Display.Day(From) – @Display.Day(From.AddDays(6))</MudText>
+
+@if (entries is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else if (entries.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">Nothing scheduled this week.</MudAlert>
+}
+else
+{
+    @foreach (var day in entries.GroupBy(e => e.Date))
+    {
+        <MudText Typo="Typo.h6" Class="mt-4 mb-2">@Display.Day(day.Key)</MudText>
+        <MudGrid>
+            @foreach (var entry in day)
+            {
+                <MudItem xs="12" md="6">
+                    <MudPaper Class="pa-4" Style="height:100%">
+                        <MudText Typo="Typo.subtitle1"><b>@entry.HospitalName</b> · @entry.DepartmentName</MudText>
+                        @foreach (var session in entry.Sessions)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="@(session.Extra ? Color.Secondary : Color.Primary)">
+                                @Display.Time(session.Start)–@Display.Time(session.End)@(session.Extra ? " (extra)" : "")
+                            </MudChip>
+                        }
+                        @foreach (var leave in entry.Leave)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Error">
+                                Leave @(leave.StartTime is { } s && leave.EndTime is { } e ? $"{Display.Time(s)}–{Display.Time(e)}" : "all day")
+                            </MudChip>
+                        }
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">
+                            @entry.Appointments.Count booked of @entry.OfferedSeats places
+                        </MudText>
+                        @foreach (var a in entry.Appointments)
+                        {
+                            <div class="d-flex justify-space-between align-center">
+                                <MudText Typo="Typo.body2">
+                                    @Display.Time(a.LocalStart) · @a.PatientName
+                                    @if (a.NeedsReschedule)
+                                    {
+                                        <MudText Inline="true" Typo="Typo.caption" Color="Color.Error"> needs new time</MudText>
+                                    }
+                                </MudText>
+                                <StatusChip Status="a.Status" />
+                            </div>
+                        }
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+}
+
+@code {
+    private int offset;
+    private List<DiaryEntry>? entries;
+
+    private DateOnly From => DateOnly.FromDateTime(DateTime.Today).AddDays(offset);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (await Access.FindDoctorIdAsync() is { } doctorId)
+            Listen(Topics.Doctor(doctorId), LoadAsync);
+    }
+
+    private async Task LoadAsync() => entries = await Schedules.GetMyDiaryAsync(From, From.AddDays(6));
+
+    private Task ShiftAsync(int days)
+    {
+        offset += days;
+        return LoadAsync();
+    }
+}

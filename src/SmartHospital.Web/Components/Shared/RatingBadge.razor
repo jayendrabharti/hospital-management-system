@@ -1,0 +1,16 @@
+@if (Count == 0)
+{
+    <span class="rating-badge muted">Not yet rated</span>
+}
+else
+{
+    <span class="rating-badge" aria-label="@($"Rated {Value:0.0} out of 5 from {Count} ratings")">
+        <span class="star" aria-hidden="true">★</span> @Value.ToString("0.0")
+        <span class="muted">(@Count)</span>
+    </span>
+}
+
+@code {
+    [Parameter] public double Value { get; set; }
+    [Parameter] public int Count { get; set; }
+}

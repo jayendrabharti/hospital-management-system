@@ -1,0 +1,70 @@
+@page "/platform/catalog"
+@attribute [Authorize(Roles = Roles.PlatformAdmin)]
+@using SmartHospital.Application.Inventory
+@using SmartHospital.Domain.Inventory
+@inject CatalogService Catalog_
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Item catalogue" Subtitle="Medicines and supplies shared by every hospital." />
+
+<MudPaper Class="pa-4 mb-4">
+    <MudText Typo="Typo.h6">@(input.Id == 0 ? "Add an item" : "Edit item")</MudText>
+    <MudGrid Spacing="2" Class="align-center">
+        <MudItem xs="12" md="3"><MudTextField @bind-Value="input.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+        <MudItem xs="12" md="2"><MudTextField @bind-Value="input.GenericName" Label="Generic name" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+        <MudItem xs="6" md="2">
+            <MudSelect T="ItemCategory" @bind-Value="input.Category" Label="Category" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var c in Enum.GetValues<ItemCategory>())
+                {
+                    <MudSelectItem T="ItemCategory" Value="c">@c</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" md="2"><MudTextField @bind-Value="input.Unit" Label="Unit" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+        <MudItem xs="6" md="1"><MudTextField @bind-Value="input.Strength" Label="Strength" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+        <MudItem xs="6" md="2"><MudSwitch T="bool" @bind-Value="input.IsActive" Label="Active" Color="Color.Secondary" /></MudItem>
+        <MudItem xs="12" Class="d-flex gap-2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync">Save</MudButton>
+            @if (input.Id != 0)
+            {
+                <MudButton OnClick="() => input = new()">Cancel</MudButton>
+            }
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+<MudTable Items="items" Dense="true" Hover="true" Breakpoint="Breakpoint.Md">
+    <HeaderContent><MudTh>Name</MudTh><MudTh>Generic</MudTh><MudTh>Category</MudTh><MudTh>Unit</MudTh><MudTh>Strength</MudTh><MudTh>Active</MudTh><MudTh></MudTh></HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Name">@context.Name</MudTd>
+        <MudTd DataLabel="Generic">@context.GenericName</MudTd>
+        <MudTd DataLabel="Category">@context.Category</MudTd>
+        <MudTd DataLabel="Unit">@context.Unit</MudTd>
+        <MudTd DataLabel="Strength">@context.Strength</MudTd>
+        <MudTd DataLabel="Active">@(context.IsActive ? "Yes" : "No")</MudTd>
+        <MudTd><MudButton Size="Size.Small" OnClick="() => Edit(context)">Edit</MudButton></MudTd>
+    </RowTemplate>
+    <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" /></PagerContent>
+</MudTable>
+
+@code {
+    private List<InventoryItem> items = [];
+    private ItemInput input = new();
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => items = await Catalog_.ListAsync(includeInactive: true);
+
+    private void Edit(InventoryItem i) => input = new ItemInput
+    {
+        Id = i.Id, Name = i.Name, GenericName = i.GenericName, Category = i.Category, Unit = i.Unit,
+        Strength = i.Strength, IsActive = i.IsActive,
+    };
+
+    private async Task SaveAsync()
+    {
+        if (!Snackbar.Report(await Catalog_.SaveAsync(input), "Catalogue updated.")) return;
+        input = new();
+        await LoadAsync();
+    }
+}

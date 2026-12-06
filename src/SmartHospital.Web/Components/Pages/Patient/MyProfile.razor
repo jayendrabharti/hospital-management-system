@@ -1,0 +1,30 @@
+@page "/my/profile"
+@attribute [Authorize(Roles = Roles.Patient)]
+@using SmartHospital.Application.Appointments
+@inject PatientService Patients
+@inject ISnackbar Snackbar
+
+<PageHeader Title="My profile" Subtitle="Your preferred time of day shapes the suggested appointment slots." />
+
+<MudPaper Class="pa-5" Style="max-width:720px">
+    <PatientForm Model="input" />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" OnClick="SaveAsync">Save</MudButton>
+</MudPaper>
+
+@code {
+    private PatientInput input = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Patients.GetOrCreateMineAsync() is { } p)
+        {
+            input = new PatientInput
+            {
+                FullName = p.FullName, Phone = p.Phone, Email = p.Email,
+                DateOfBirth = p.DateOfBirth, PreferredTimeOfDay = p.PreferredTimeOfDay,
+            };
+        }
+    }
+
+    private async Task SaveAsync() => Snackbar.Report(await Patients.UpdateMineAsync(input), "Profile saved.");
+}

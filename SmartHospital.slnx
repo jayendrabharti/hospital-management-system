@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SmartHospital.AI/SmartHospital.AI.csproj" />
+    <Project Path="src/SmartHospital.Application/SmartHospital.Application.csproj" />
+    <Project Path="src/SmartHospital.Domain/SmartHospital.Domain.csproj" />
+    <Project Path="src/SmartHospital.Infrastructure/SmartHospital.Infrastructure.csproj" />
+    <Project Path="src/SmartHospital.Web/SmartHospital.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SmartHospital.IntegrationTests/SmartHospital.IntegrationTests.csproj" />
+    <Project Path="tests/SmartHospital.UnitTests/SmartHospital.UnitTests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,59 @@
+@page "/my/appointments/{Id:int}/rate"
+@attribute [Authorize(Roles = Roles.Patient)]
+@using SmartHospital.Application.Appointments
+@inject BookingService Bookings
+@inject RatingService Ratings
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+@if (!loaded)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else if (appointment is null)
+{
+    <MudAlert Severity="Severity.Info">Appointment not found.</MudAlert>
+}
+else if (appointment.Status != AppointmentStatus.Completed || appointment.HasRating)
+{
+    <MudAlert Severity="Severity.Info">
+        @(appointment.HasRating ? "You have already rated this visit." : "You can rate a visit once it is completed.")
+    </MudAlert>
+}
+else
+{
+    <PageHeader Title="Rate your visit"
+                Subtitle="@($"{appointment.DoctorName} · {appointment.HospitalName} · {Display.When(appointment.LocalStart)}")" />
+    <MudPaper Class="pa-5" Style="max-width:620px">
+        <MudText Typo="Typo.subtitle1">The doctor</MudText>
+        <MudRating @bind-SelectedValue="doctorStars" Size="Size.Large" Color="Color.Tertiary" />
+        <MudText Typo="Typo.subtitle1" Class="mt-4">The hospital</MudText>
+        <MudRating @bind-SelectedValue="hospitalStars" Size="Size.Large" Color="Color.Tertiary" />
+        <MudTextField @bind-Value="comment" Label="Comment (optional, shown without your name)" Lines="3"
+                      Variant="Variant.Outlined" MaxLength="1000" Class="mt-4" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" OnClick="SubmitAsync"
+                   Disabled="doctorStars == 0 || hospitalStars == 0">Submit rating</MudButton>
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private bool loaded;
+    private AppointmentView? appointment;
+    private int doctorStars;
+    private int hospitalStars;
+    private string? comment;
+
+    protected override async Task OnInitializedAsync()
+    {
+        appointment = await Bookings.GetAsync(Id);
+        loaded = true;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (Snackbar.Report(await Ratings.RateAsync(Id, doctorStars, hospitalStars, comment), "Thank you for the feedback."))
+            Navigation.NavigateTo("/my/appointments");
+    }
+}

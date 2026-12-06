@@ -1,0 +1,37 @@
+@page "/platform/network"
+@attribute [Authorize(Roles = Roles.PlatformAdmin)]
+@using SmartHospital.Application.Network
+@using SmartHospital.Domain.Operations
+@inject HospitalService Hospitals
+@inject AuditQueryService Audit
+
+<PageHeader Title="Network overview" />
+
+@if (stats is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else
+{
+    <MudGrid Class="mb-4">
+        <MudItem xs="6" md="2"><StatTile Label="Hospitals" Value="@stats.ApprovedHospitals.ToString()" /></MudItem>
+        <MudItem xs="6" md="2"><StatTile Label="Awaiting approval" Value="@stats.PendingHospitals.ToString()" /></MudItem>
+        <MudItem xs="6" md="2"><StatTile Label="Doctors" Value="@stats.Doctors.ToString()" /></MudItem>
+        <MudItem xs="6" md="2"><StatTile Label="Patients" Value="@stats.Patients.ToString("N0")" /></MudItem>
+        <MudItem xs="6" md="2"><StatTile Label="Visits, 30 days" Value="@stats.AppointmentsLast30Days.ToString("N0")" /></MudItem>
+        <MudItem xs="6" md="2"><StatTile Label="Upcoming" Value="@stats.UpcomingAppointments.ToString("N0")" /></MudItem>
+    </MudGrid>
+    <MudText Typo="Typo.h6" Class="mb-2">Audit trail (times in UTC)</MudText>
+    <AuditTable Entries="entries" />
+}
+
+@code {
+    private NetworkStats? stats;
+    private List<AuditLog> entries = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        stats = await Hospitals.GetNetworkStatsAsync();
+        entries = await Audit.ForPlatformAsync();
+    }
+}

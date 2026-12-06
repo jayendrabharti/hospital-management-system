@@ -1,0 +1,62 @@
+@page "/pharmacy/receive"
+@attribute [Authorize(Roles = Roles.Pharmacist)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Inventory
+@using SmartHospital.Domain.Inventory
+@inject StockService Stock
+@inject CatalogService Catalog
+@inject ISnackbar Snackbar
+
+<HospitalGate Page="this" Title="Receive delivery">
+    <MudPaper Class="pa-5" Style="max-width:720px">
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">Deliveries are booked into the central pharmacy.</MudText>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <MudSelect T="int" @bind-Value="input.ItemId" Label="Item" Variant="Variant.Outlined">
+                    <MudSelectItem T="int" Value="0" Disabled="true">Choose…</MudSelectItem>
+                    @foreach (var item in items)
+                    {
+                        <MudSelectItem T="int" Value="item.Id">@item.Name @item.Strength (@item.Unit)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4"><MudTextField @bind-Value="input.BatchNo" Label="Batch number" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="4"><DateField @bind-Value="expiry" Label="Expiry date" /></MudItem>
+            <MudItem xs="12" sm="4"><MudNumericField @bind-Value="input.Quantity" Label="Quantity" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="input.Note" Label="Note (optional)" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="300" /></MudItem>
+        </MudGrid>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" OnClick="SaveAsync" Disabled="busy">Receive stock</MudButton>
+    </MudPaper>
+</HospitalGate>
+
+@code {
+    private List<InventoryItem> items = [];
+    private ReceiptInput input = new();
+    private DateOnly? expiry;
+    private bool busy;
+
+    protected override string[] StaffRoles => [Roles.Pharmacist];
+
+    protected override async Task LoadAsync() => items = await Catalog.ListAsync();
+
+    private async Task SaveAsync()
+    {
+        if (expiry is null)
+        {
+            Snackbar.Add("Enter the expiry date.", Severity.Warning);
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            input.ExpiryDate = expiry.Value;
+            if (Snackbar.Report(await Stock.ReceiveAsync(HospitalId, input), "Delivery received."))
+            {
+                input = new();
+                expiry = null;
+            }
+        }
+        finally { busy = false; }
+    }
+}

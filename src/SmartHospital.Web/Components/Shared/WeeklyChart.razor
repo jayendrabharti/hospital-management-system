@@ -1,0 +1,41 @@
+@using ApexCharts
+@using SmartHospital.Application.Ai
+
+<MudText Typo="Typo.subtitle1" Class="px-2"><b>@Title</b></MudText>
+@if (RendererInfo.IsInteractive)
+{
+    <ApexChart TItem="WeeklyPoint" Options="options" Height="260">
+        @foreach (var series in Series)
+        {
+            <ApexPointSeries TItem="WeeklyPoint" Items="Weeks" Name="@series.Name"
+                             SeriesType="@(Line ? SeriesType.Line : SeriesType.Bar)"
+                             XValue="@(w => w.WeekStart.ToString("d MMM"))" YValue="series.Value" />
+        }
+    </ApexChart>
+}
+
+@code {
+    public sealed record ChartSeries(string Name, string Colour, Func<WeeklyPoint, decimal?> Value);
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<WeeklyPoint> Weeks { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<ChartSeries> Series { get; set; } = [];
+    [Parameter] public bool Line { get; set; }
+
+    private ApexChartOptions<WeeklyPoint> options = new();
+
+    protected override void OnInitialized() => options = new ApexChartOptions<WeeklyPoint>
+    {
+        Chart = new Chart { Toolbar = new Toolbar { Show = false }, Zoom = new Zoom { Enabled = false } },
+        Colors = Series.Select(s => s.Colour).ToList(),
+        Stroke = new Stroke
+        {
+            Curve = Curve.Straight, Width = Line ? 2 : 2, Colors = Line ? null : ["transparent"],
+        },
+        PlotOptions = new PlotOptions { Bar = new PlotOptionsBar { BorderRadius = 4, ColumnWidth = "70%" } },
+        Yaxis = [new YAxis { Min = 0, DecimalsInFloat = 0 }],
+        Legend = new Legend { Position = LegendPosition.Top, ShowForSingleSeries = false },
+        DataLabels = new DataLabels { Enabled = false },
+        Markers = new Markers { Size = Line ? 4 : 0 },
+    };
+}

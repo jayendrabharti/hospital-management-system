@@ -1,0 +1,194 @@
+@page "/pharmacy/stock"
+@attribute [Authorize(Roles = Roles.Pharmacist + "," + Roles.HospitalAdmin)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Inventory
+@using SmartHospital.Domain.Inventory
+@inject StockService StockSvc
+@inject AccessGuard Access
+@inject ISnackbar Snackbar
+
+<HospitalGate Page="this" Title="Stock">
+    <ChildContent>
+        <MudTabs Elevation="1" Rounded="true" TabPanelsClass="pa-2">
+            <MudTabPanel Text="On hand">
+                <MudTable Items="Rows" Dense="true" Hover="true" Breakpoint="Breakpoint.Md" Elevation="0">
+                    <ToolBarContent>
+                        <MudSelect T="int" @bind-Value="locationFilter" Label="Location" Dense="true" Style="max-width:240px">
+                            <MudSelectItem T="int" Value="0">All locations</MudSelectItem>
+                            @foreach (var location in locations)
+                            {
+                                <MudSelectItem T="int" Value="location.Id">@location.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudTextField @bind-Value="search" Immediate="true" Placeholder="Item" Class="mx-4"
+                                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+                        <MudSpacer />
+                        <MudSwitch T="bool" @bind-Value="shortOnly" Label="Below minimum only" Color="Color.Secondary" />
+                    </ToolBarContent>
+                    <HeaderContent>
+                        <MudTh>Location</MudTh><MudTh>Item</MudTh><MudTh>Usable</MudTh><MudTh>Min / par</MudTh>
+                        <MudTh>Daily use</MudTh><MudTh>Days of cover</MudTh><MudTh>Next expiry</MudTh><MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Location">@context.LocationName</MudTd>
+                        <MudTd DataLabel="Item">@context.ItemName <span class="muted">@context.Category</span></MudTd>
+                        <MudTd DataLabel="Usable">
+                            <MudText Typo="Typo.body2" Color="@(context.BelowMinimum ? Color.Error : Color.Default)">
+                                <b>@context.Usable</b> @context.Unit@(context.BelowMinimum ? " · low" : "")
+                            </MudText>
+                            @if (context.Expired > 0)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Error">+@context.Expired expired</MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Min / par">@(context.MinLevel is null ? "—" : $"{context.MinLevel} / {context.ParLevel}")</MudTd>
+                        <MudTd DataLabel="Daily use">@(context.AvgDailyUse > 0 ? context.AvgDailyUse.ToString("0.0") : "—")</MudTd>
+                        <MudTd DataLabel="Days of cover">@(context.DaysOfCover is { } days ? days.ToString("0") : "—")</MudTd>
+                        <MudTd DataLabel="Next expiry">@(context.NearestExpiry is { } date ? date.ToString("d MMM yyyy") : "—")</MudTd>
+                        <MudTd><MudButton Size="Size.Small" OnClick="() => OpenAsync(context)">@(canEdit ? "Manage" : "Batches")</MudButton></MudTd>
+                    </RowTemplate>
+                    <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" /></PagerContent>
+                </MudTable>
+            </MudTabPanel>
+            <MudTabPanel Text="Movement ledger">
+                <MudTable Items="ledger" Dense="true" Elevation="0" Breakpoint="Breakpoint.Md">
+                    <HeaderContent>
+                        <MudTh>When</MudTh><MudTh>Type</MudTh><MudTh>Item</MudTh><MudTh>Qty</MudTh><MudTh>From</MudTh><MudTh>To</MudTh><MudTh>Note</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="When">@Display.When(HospitalTime.ToLocal(context.AtUtc, Hospital!.TimeZoneId))</MudTd>
+                        <MudTd DataLabel="Type">@context.Type</MudTd>
+                        <MudTd DataLabel="Item">@context.Item.Name</MudTd>
+                        <MudTd DataLabel="Qty">@context.Quantity</MudTd>
+                        <MudTd DataLabel="From">@(context.FromLocation?.Name ?? "—")</MudTd>
+                        <MudTd DataLabel="To">@(context.ToLocation?.Name ?? "—")</MudTd>
+                        <MudTd DataLabel="Note">@context.Note</MudTd>
+                    </RowTemplate>
+                    <PagerContent><MudTablePager /></PagerContent>
+                </MudTable>
+            </MudTabPanel>
+        </MudTabs>
+    </ChildContent>
+</HospitalGate>
+
+<MudDialog @bind-Visible="open" Options="dialogOptions">
+    <TitleContent><MudText Typo="Typo.h6">@line?.ItemName · @line?.LocationName</MudText></TitleContent>
+    <DialogContent>
+        <MudSimpleTable Dense="true" Elevation="0">
+            <thead><tr><th>Batch</th><th>Expiry</th><th>On hand</th></tr></thead>
+            <tbody>
+            @foreach (var batch in batches)
+            {
+                <tr><td>@batch.BatchNo</td><td>@batch.ExpiryDate.ToString("d MMM yyyy")</td><td>@batch.QuantityOnHand</td></tr>
+            }
+            </tbody>
+        </MudSimpleTable>
+
+        @if (canEdit && line is not null)
+        {
+            <MudText Typo="Typo.subtitle2" Class="mt-4">Transfer or record use (earliest expiry first)</MudText>
+            <MudGrid Spacing="2" Class="align-center">
+                <MudItem xs="4"><MudNumericField @bind-Value="quantity" Label="Quantity" Min="1" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="8">
+                    <MudSelect T="int" @bind-Value="target" Label="Transfer to" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="int" Value="0" Disabled="true">Choose…</MudSelectItem>
+                        @foreach (var location in locations.Where(l => l.Id != line.LocationId))
+                        {
+                            <MudSelectItem T="int" Value="location.Id">@location.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+            </MudGrid>
+            <div class="d-flex gap-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="target == 0" OnClick="TransferAsync">Transfer</MudButton>
+                <MudButton Variant="Variant.Outlined" OnClick="ConsumeAsync">Record use</MudButton>
+            </div>
+
+            <MudText Typo="Typo.subtitle2" Class="mt-4">Write off or correct a batch</MudText>
+            <MudGrid Spacing="2" Class="align-center">
+                <MudItem xs="6">
+                    <MudSelect T="int" @bind-Value="batchId" Label="Batch" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="int" Value="0" Disabled="true">Choose…</MudSelectItem>
+                        @foreach (var batch in batches)
+                        {
+                            <MudSelectItem T="int" Value="batch.Id">@batch.BatchNo (@batch.QuantityOnHand)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6"><MudNumericField @bind-Value="batchQuantity" Label="Wasted units, or counted total" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="note" Label="Reason" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="300" /></MudItem>
+            </MudGrid>
+            <div class="d-flex gap-2">
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="batchId == 0" OnClick="WasteAsync">Record wastage</MudButton>
+                <MudButton Variant="Variant.Outlined" Disabled="batchId == 0" OnClick="AdjustAsync">Set counted total</MudButton>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions><MudButton OnClick="() => open = false">Close</MudButton></DialogActions>
+</MudDialog>
+
+@code {
+    private readonly DialogOptions dialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true };
+    private List<StockLine> lines = [];
+    private List<StockLocation> locations = [];
+    private List<StockMovement> ledger = [];
+    private List<StockBatch> batches = [];
+    private bool canEdit;
+    private bool shortOnly;
+    private string search = "";
+    private int locationFilter;
+    private bool open;
+    private StockLine? line;
+    private int quantity = 1;
+    private int target;
+    private int batchId;
+    private int batchQuantity;
+    private string note = "";
+
+    protected override string[] StaffRoles => [Roles.Pharmacist, Roles.HospitalAdmin];
+    protected override RealtimeEventType[] LiveEvents => [RealtimeEventType.StockChanged];
+
+    private IEnumerable<StockLine> Rows => lines.Where(l =>
+        (locationFilter == 0 || l.LocationId == locationFilter)
+        && (!shortOnly || l.BelowMinimum)
+        && (search.Length == 0 || l.ItemName.Contains(search, StringComparison.OrdinalIgnoreCase)));
+
+    protected override async Task LoadAsync()
+    {
+        canEdit = await Access.HasHospitalAccessAsync(HospitalId, Roles.Pharmacist);
+        locations = await StockSvc.ListLocationsAsync(HospitalId);
+        lines = await StockSvc.GetOverviewAsync(HospitalId);
+        ledger = await StockSvc.GetLedgerAsync(HospitalId);
+    }
+
+    private async Task OpenAsync(StockLine selected)
+    {
+        line = selected;
+        quantity = 1;
+        target = 0;
+        batchId = 0;
+        batchQuantity = 0;
+        note = "";
+        batches = await StockSvc.GetBatchesAsync(HospitalId, selected.LocationId, selected.ItemId);
+        open = true;
+    }
+
+    private async Task TransferAsync() =>
+        await FinishAsync(await StockSvc.TransferAsync(HospitalId, line!.LocationId, target, line.ItemId, quantity), "Stock transferred.");
+
+    private async Task ConsumeAsync() =>
+        await FinishAsync(await StockSvc.ConsumeAsync(HospitalId, line!.LocationId, line.ItemId, quantity, "Recorded at pharmacy"), "Use recorded.");
+
+    private async Task WasteAsync() =>
+        await FinishAsync(await StockSvc.WasteAsync(HospitalId, batchId, batchQuantity, note), "Wastage recorded.");
+
+    private async Task AdjustAsync() =>
+        await FinishAsync(await StockSvc.AdjustAsync(HospitalId, batchId, batchQuantity, note), "Count updated.");
+
+    private async Task FinishAsync(Result result, string success)
+    {
+        if (!Snackbar.Report(result, success)) return;
+        open = false;
+        await LoadAsync();
+    }
+}

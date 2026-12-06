@@ -1,0 +1,103 @@
+@page "/admin/policies"
+@attribute [Authorize(Roles = Roles.HospitalAdmin)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Inventory
+@using SmartHospital.Application.Network
+@using SmartHospital.Domain.Inventory
+@using SmartHospital.Domain.Network
+@inject PolicyService Policies_
+@inject OrganisationService Organisation
+@inject CatalogService Catalog
+@inject ISnackbar Snackbar
+
+<HospitalGate Page="this" Title="Department stock levels">
+    <ChildContent>
+        <MudPaper Class="pa-4 mb-4">
+            <MudText Typo="Typo.h6">@(input.Id == 0 ? "Add levels" : "Edit levels")</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+                "Use per visit" is the average number of units one appointment consumes; it links bookings to expected stock need.
+            </MudText>
+            <MudGrid Spacing="2" Class="align-center">
+                <MudItem xs="12" md="3">
+                    <MudSelect T="int" @bind-Value="input.DepartmentId" Label="Department" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="int" Value="0" Disabled="true">Choose…</MudSelectItem>
+                        @foreach (var d in departments)
+                        {
+                            <MudSelectItem T="int" Value="d.Id">@d.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="int" @bind-Value="input.ItemId" Label="Item" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="int" Value="0" Disabled="true">Choose…</MudSelectItem>
+                        @foreach (var i in items)
+                        {
+                            <MudSelectItem T="int" Value="i.Id">@i.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="3" md="1"><MudNumericField @bind-Value="input.MinLevel" Label="Min" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="3" md="1"><MudNumericField @bind-Value="input.ParLevel" Label="Par" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="3" md="2"><MudNumericField @bind-Value="input.ExpectedUsePerAppointment" Label="Use per visit" Step="0.05" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="3" md="2"><MudNumericField @bind-Value="input.LeadTimeDays" Label="Lead days" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="12" Class="d-flex gap-2">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync">Save</MudButton>
+                    @if (input.Id != 0)
+                    {
+                        <MudButton OnClick="() => input = new()">Cancel</MudButton>
+                    }
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+
+        <MudTable Items="policies" Dense="true" Hover="true" Breakpoint="Breakpoint.Md">
+            <HeaderContent><MudTh>Department</MudTh><MudTh>Item</MudTh><MudTh>Min</MudTh><MudTh>Par</MudTh><MudTh>Use per visit</MudTh><MudTh>Lead days</MudTh><MudTh></MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Department">@context.Department.Name</MudTd>
+                <MudTd DataLabel="Item">@context.Item.Name</MudTd>
+                <MudTd DataLabel="Min">@context.MinLevel</MudTd>
+                <MudTd DataLabel="Par">@context.ParLevel</MudTd>
+                <MudTd DataLabel="Use per visit">@context.ExpectedUsePerAppointment.ToString("0.##")</MudTd>
+                <MudTd DataLabel="Lead days">@context.LeadTimeDays</MudTd>
+                <MudTd>
+                    <MudButton Size="Size.Small" OnClick="() => Edit(context)">Edit</MudButton>
+                    <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => DeleteAsync(context.Id)">Remove</MudButton>
+                </MudTd>
+            </RowTemplate>
+            <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" /></PagerContent>
+        </MudTable>
+    </ChildContent>
+</HospitalGate>
+
+@code {
+    private List<DepartmentItemPolicy> policies = [];
+    private List<Department> departments = [];
+    private List<InventoryItem> items = [];
+    private PolicyInput input = new();
+
+    protected override string[] StaffRoles => [Roles.HospitalAdmin];
+
+    protected override async Task LoadAsync()
+    {
+        input = new();
+        policies = await Policies_.ListAsync(HospitalId);
+        departments = await Organisation.ListDepartmentsAsync(HospitalId);
+        items = await Catalog.ListAsync();
+    }
+
+    private void Edit(DepartmentItemPolicy p) => input = new PolicyInput
+    {
+        Id = p.Id, DepartmentId = p.DepartmentId, ItemId = p.ItemId, MinLevel = p.MinLevel, ParLevel = p.ParLevel,
+        ExpectedUsePerAppointment = p.ExpectedUsePerAppointment, LeadTimeDays = p.LeadTimeDays,
+    };
+
+    private async Task SaveAsync()
+    {
+        if (Snackbar.Report(await Policies_.SaveAsync(HospitalId, input), "Levels saved.")) await LoadAsync();
+    }
+
+    private async Task DeleteAsync(int id)
+    {
+        if (Snackbar.Report(await Policies_.DeleteAsync(HospitalId, id), "Removed.")) await LoadAsync();
+    }
+}

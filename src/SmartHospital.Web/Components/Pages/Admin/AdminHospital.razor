@@ -1,0 +1,43 @@
+@page "/admin/hospital"
+@attribute [Authorize(Roles = Roles.HospitalAdmin)]
+@inherits HospitalPageBase
+@using SmartHospital.Application.Network
+@inject AuditQueryService Audit
+@inject ISnackbar Snackbar
+
+<HospitalGate Page="this" Title="Hospital profile and audit">
+    <ChildContent>
+        <MudPaper Class="pa-5 mb-4" Style="max-width:900px">
+            <HospitalProfileForm Model="profile" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" OnClick="SaveAsync">Save profile</MudButton>
+        </MudPaper>
+        <MudText Typo="Typo.h6">Audit trail</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">Who accepted or overrode a suggestion, and other significant changes.</MudText>
+        <AuditTable Entries="entries" TimeZoneId="@Hospital!.TimeZoneId" />
+    </ChildContent>
+</HospitalGate>
+
+@code {
+    private HospitalProfile profile = new();
+    private List<SmartHospital.Domain.Operations.AuditLog> entries = [];
+
+    protected override string[] StaffRoles => [Roles.HospitalAdmin];
+
+    protected override async Task LoadAsync()
+    {
+        var h = Hospital!;
+        profile = new HospitalProfile
+        {
+            Name = h.Name, Address = h.Address, City = h.City, Phone = h.Phone,
+            Description = h.Description, TimeZoneId = h.TimeZoneId,
+        };
+        entries = await Audit.ForHospitalAsync(HospitalId);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!Snackbar.Report(await Hospitals.UpdateProfileAsync(HospitalId, profile), "Profile saved.")) return;
+        await RefreshHospitalAsync();
+        await LoadAsync();
+    }
+}

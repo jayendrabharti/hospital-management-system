@@ -1,0 +1,62 @@
+<MudNavMenu Color="Color.Primary" Class="py-3">
+    <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Home</MudNavLink>
+    <MudNavLink Href="/search" Icon="@Icons.Material.Filled.Search">Find a doctor</MudNavLink>
+    <MudNavLink Href="/compare" Icon="@Icons.Material.Filled.CompareArrows">Compare</MudNavLink>
+    <AuthorizeView Context="_">
+        <NotAuthorized>
+            <MudNavLink Href="/register-hospital" Icon="@Icons.Material.Filled.AddBusiness">Register a hospital</MudNavLink>
+        </NotAuthorized>
+    </AuthorizeView>
+
+    <AuthorizeView Roles="@Roles.Patient" Context="_">
+        <Heading Text="My care" />
+        <MudNavLink Href="/my/appointments" Icon="@Icons.Material.Filled.Event">My appointments</MudNavLink>
+        <MudNavLink Href="/my/profile" Icon="@Icons.Material.Filled.Person">My profile</MudNavLink>
+    </AuthorizeView>
+
+    <AuthorizeView Roles="@Roles.Doctor" Context="_">
+        <Heading Text="Clinic" />
+        <MudNavLink Href="/doctor/queue" Icon="@Icons.Material.Filled.Groups">Today's queue</MudNavLink>
+        <MudNavLink Href="/doctor/schedule" Icon="@Icons.Material.Filled.CalendarMonth">My schedule</MudNavLink>
+        <MudNavLink Href="/doctor/availability" Icon="@Icons.Material.Filled.EditCalendar">Availability and leave</MudNavLink>
+    </AuthorizeView>
+
+    <AuthorizeView Roles="@FrontDesk" Context="_">
+        <Heading Text="Reception" />
+        <MudNavLink Href="/reception/today" Icon="@Icons.Material.Filled.Dashboard">Today's board</MudNavLink>
+        <MudNavLink Href="/reception/book" Icon="@Icons.Material.Filled.PersonAdd">Book for a patient</MudNavLink>
+    </AuthorizeView>
+
+    <AuthorizeView Roles="@PharmacyViewers" Context="_">
+        <Heading Text="Pharmacy" />
+        <MudNavLink Href="/pharmacy/stock" Icon="@Icons.Material.Filled.Inventory2">Stock</MudNavLink>
+        <AuthorizeView Roles="@Roles.Pharmacist" Context="inner">
+            <MudNavLink Href="/pharmacy/receive" Icon="@Icons.Material.Filled.LocalShipping">Receive delivery</MudNavLink>
+        </AuthorizeView>
+        <MudNavLink Href="/pharmacy/requests" Icon="@Icons.Material.Filled.FactCheck">Allocation requests</MudNavLink>
+        <MudNavLink Href="/pharmacy/alerts" Icon="@Icons.Material.Filled.NotificationImportant">Alerts</MudNavLink>
+        <MudNavLink Href="/pharmacy/forecast" Icon="@Icons.Material.Filled.ShowChart">Demand forecast</MudNavLink>
+    </AuthorizeView>
+
+    <AuthorizeView Roles="@Roles.HospitalAdmin" Context="_">
+        <Heading Text="Hospital" />
+        <MudNavLink Href="/admin/insights" Icon="@Icons.Material.Filled.Insights">Insights</MudNavLink>
+        <MudNavLink Href="/admin/doctors" Icon="@Icons.Material.Filled.MedicalServices">Doctors</MudNavLink>
+        <MudNavLink Href="/admin/departments" Icon="@Icons.Material.Filled.AccountTree">Departments</MudNavLink>
+        <MudNavLink Href="/admin/staff" Icon="@Icons.Material.Filled.Badge">Staff</MudNavLink>
+        <MudNavLink Href="/admin/policies" Icon="@Icons.Material.Filled.Rule">Stock levels</MudNavLink>
+        <MudNavLink Href="/admin/hospital" Icon="@Icons.Material.Filled.LocalHospital">Profile and audit</MudNavLink>
+    </AuthorizeView>
+
+    <AuthorizeView Roles="@Roles.PlatformAdmin" Context="_">
+        <Heading Text="Platform" />
+        <MudNavLink Href="/platform/hospitals" Icon="@Icons.Material.Filled.Verified">Hospital approvals</MudNavLink>
+        <MudNavLink Href="/platform/catalog" Icon="@Icons.Material.Filled.Medication">Item catalogue</MudNavLink>
+        <MudNavLink Href="/platform/network" Icon="@Icons.Material.Filled.Hub">Network overview</MudNavLink>
+    </AuthorizeView>
+</MudNavMenu>
+
+@code {
+    private const string FrontDesk = Roles.Receptionist + "," + Roles.HospitalAdmin;
+    private const string PharmacyViewers = Roles.Pharmacist + "," + Roles.HospitalAdmin;
+}

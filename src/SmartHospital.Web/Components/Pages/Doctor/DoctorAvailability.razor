@@ -1,0 +1,32 @@
+@page "/doctor/availability"
+@attribute [Authorize(Roles = Roles.Doctor)]
+@using SmartHospital.Application.Scheduling
+@using SmartHospital.Domain.Network
+@inject ScheduleService Schedules
+
+<PageHeader Title="Availability and leave" Subtitle="Changes show up in search immediately." />
+
+@if (affiliations is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else if (affiliations.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No hospital has added you yet.</MudAlert>
+}
+else
+{
+    <LeaveForm Affiliations="affiliations" Changed="LoadAsync" />
+    @foreach (var affiliation in affiliations)
+    {
+        <AffiliationSchedule @key="affiliation.Id" Affiliation="affiliation" Changed="LoadAsync" />
+    }
+}
+
+@code {
+    private List<DoctorAffiliation>? affiliations;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => affiliations = await Schedules.ListMyAffiliationsAsync();
+}

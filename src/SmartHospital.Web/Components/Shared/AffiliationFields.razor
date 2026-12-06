@@ -1,0 +1,22 @@
+@using SmartHospital.Application.Network
+@using SmartHospital.Domain.Network
+
+<MudGrid Spacing="2">
+    <MudItem xs="12">
+        <MudSelect T="int" @bind-Value="Model.DepartmentId" Label="Department" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelectItem T="int" Value="0" Disabled="true">Choose…</MudSelectItem>
+            @foreach (var d in Departments)
+            {
+                <MudSelectItem T="int" Value="d.Id">@d.Name</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="4"><MudNumericField @bind-Value="Model.SlotMinutes" Label="Slot minutes" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+    <MudItem xs="4"><MudNumericField @bind-Value="Model.SlotCapacity" Label="Patients per slot" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+    <MudItem xs="4"><MudNumericField @bind-Value="Model.ConsultationFee" Label="Fee" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+</MudGrid>
+
+@code {
+    [Parameter, EditorRequired] public AffiliationSettings Model { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<Department> Departments { get; set; } = [];
+}

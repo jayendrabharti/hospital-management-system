@@ -1,0 +1,75 @@
+@* Renders the small Markdown subset the digest is asked for. Everything is emitted as encoded text. *@
+
+<div class="digest">
+    @foreach (var block in Parse(Markdown))
+    {
+        if (block.Kind == Kind.Heading)
+        {
+            <h3>@Inline(block.Lines[0])</h3>
+        }
+        else if (block.Kind == Kind.List)
+        {
+            <ul>
+                @foreach (var line in block.Lines)
+                {
+                    <li>@Inline(line)</li>
+                }
+            </ul>
+        }
+        else
+        {
+            <p>@Inline(block.Lines[0])</p>
+        }
+    }
+</div>
+
+@code {
+    private enum Kind { Heading, List, Paragraph }
+
+    private sealed record Block(Kind Kind, List<string> Lines);
+
+    [Parameter, EditorRequired] public string Markdown { get; set; } = "";
+
+    private static List<Block> Parse(string markdown)
+    {
+        var blocks = new List<Block>();
+        foreach (var raw in markdown.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0) continue;
+            if (line.StartsWith('#'))
+            {
+                blocks.Add(new Block(Kind.Heading, [line.TrimStart('#', ' ')]));
+            }
+            else if (line.StartsWith("- ") || line.StartsWith("* "))
+            {
+                if (blocks.Count == 0 || blocks[^1].Kind != Kind.List) blocks.Add(new Block(Kind.List, []));
+                blocks[^1].Lines.Add(line[2..]);
+            }
+            else
+            {
+                blocks.Add(new Block(Kind.Paragraph, [line]));
+            }
+        }
+
+        return blocks;
+    }
+
+    private static RenderFragment Inline(string text) => builder =>
+    {
+        var parts = text.Split("**");
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (i % 2 == 1 && i < parts.Length - 1)
+            {
+                builder.OpenElement(0, "strong");
+                builder.AddContent(1, parts[i]);
+                builder.CloseElement();
+            }
+            else
+            {
+                builder.AddContent(2, parts[i]);
+            }
+        }
+    };
+}

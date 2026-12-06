@@ -1,0 +1,44 @@
+@page "/doctors/{Id:int}"
+@using SmartHospital.Application.Discovery
+@inject DiscoveryService Discovery
+
+@if (!loaded)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Secondary" />
+}
+else if (profile is null)
+{
+    <MudAlert Severity="Severity.Info">This doctor is not listed.</MudAlert>
+}
+else
+{
+    <PageHeader Title="@profile.Doctor.FullName"
+                Subtitle="@($"{profile.Doctor.Specialization} · {profile.Doctor.Qualifications} · {profile.Doctor.YearsExperience} years")">
+        <RatingBadge Value="profile.Doctor.AvgRating" Count="profile.Doctor.RatingCount" />
+    </PageHeader>
+    <MudText Class="mb-4">@profile.Doctor.Bio</MudText>
+
+    <MudText Typo="Typo.h6" Class="mb-2">Where to see them</MudText>
+    <MudGrid Class="mb-4">
+        @foreach (var card in profile.Practices)
+        {
+            <MudItem xs="12" sm="6" lg="4"><DoctorCardView Card="card" /></MudItem>
+        }
+    </MudGrid>
+
+    <MudText Typo="Typo.h6" Class="mb-2">Recent reviews</MudText>
+    <ReviewList Reviews="profile.Reviews" />
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private DoctorProfile? profile;
+    private bool loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        profile = await Discovery.GetDoctorAsync(Id);
+        loaded = true;
+    }
+}

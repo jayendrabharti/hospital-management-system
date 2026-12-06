@@ -1,0 +1,17 @@
+@using System.Globalization
+
+<MudTextField T="string" Value="@Text" ValueChanged="SetAsync" Label="@Label" InputType="InputType.Date"
+              Variant="Variant.Outlined" Margin="Margin.Dense" ShrinkLabel="true" />
+
+@code {
+    [Parameter] public DateOnly? Value { get; set; }
+    [Parameter] public EventCallback<DateOnly?> ValueChanged { get; set; }
+    [Parameter] public string Label { get; set; } = "Date";
+
+    private string? Text => Value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private Task SetAsync(string? text) => ValueChanged.InvokeAsync(
+        DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null);
+}
