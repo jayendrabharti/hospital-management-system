@@ -21,6 +21,7 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<Appointment> Appointments { get; }
     DbSet<AppointmentStatusHistory> AppointmentHistory { get; }
     DbSet<Rating> Ratings { get; }
+    DbSet<WaitlistEntry> WaitlistEntries { get; }
     DbSet<InventoryItem> InventoryItems { get; }
     DbSet<StockLocation> StockLocations { get; }
     DbSet<StockBatch> StockBatches { get; }
@@ -90,6 +91,7 @@ public enum RealtimeEventType
     AlertRaised,
     AllocationRequestChanged,
     NotificationReceived,
+    WaitlistChanged,
 }
 
 public sealed record RealtimeEvent(RealtimeEventType Type, int? EntityId = null);

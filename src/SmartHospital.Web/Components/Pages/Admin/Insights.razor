@@ -24,6 +24,24 @@
             </MudGrid>
 
             <MudPaper Class="pa-4 mb-4">
+                <MudText Typo="Typo.h6">Bottlenecks to watch</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                    The next two weeks against capacity, plus recent trends. Each finding is a prompt to look, not an instruction.
+                </MudText>
+                @if (data.Bottlenecks.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Success" Dense="true">Nothing stands out: capacity, waits, no-shows and stock all look normal.</MudAlert>
+                }
+                @foreach (var b in data.Bottlenecks)
+                {
+                    <MudAlert Severity="@Display.SeverityOf(b.Severity)" Dense="true" Class="mb-2">
+                        <b>@Display.Words(b.Kind)</b> · @b.Area<br />
+                        @b.Finding <span class="mud-text-secondary">@b.Suggestion</span>
+                    </MudAlert>
+                }
+            </MudPaper>
+
+            <MudPaper Class="pa-4 mb-4">
                 <div class="d-flex flex-wrap justify-space-between align-center gap-3">
                     <MudText Typo="Typo.h6">Weekly digest</MudText>
                     <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="GenerateAsync"

@@ -24,6 +24,7 @@ public class BookingService(
     AppointmentEvents events,
     Notifier notifier,
     StockMonitor stockMonitor,
+    WaitlistService waitlist,
     AuditService audit,
     TimeProvider clock)
 {
@@ -66,6 +67,7 @@ public class BookingService(
                 affiliation.HospitalId, $"Suggestion #{rank}");
 
         await AnnounceAsync(booked.Value, "Appointment confirmed", "is confirmed");
+        await waitlist.MarkBookedAsync(patientId, affiliation.DoctorId);
         await stockMonitor.TryEvaluateDepartmentAsync(affiliation.DepartmentId);
         return booked;
     }
@@ -107,6 +109,7 @@ public class BookingService(
 
         await events.PublishAsync(appointmentId);
         await AnnounceAsync(moved.Value, "Appointment rescheduled", "has been moved to this time");
+        await waitlist.OfferOpeningsAsync(current.AffiliationId);
         await stockMonitor.TryEvaluateDepartmentAsync(affiliation.DepartmentId);
         if (current.Affiliation.DepartmentId != affiliation.DepartmentId)
             await stockMonitor.TryEvaluateDepartmentAsync(current.Affiliation.DepartmentId);
@@ -134,6 +137,7 @@ public class BookingService(
 
         await events.PublishAsync(appointmentId);
         await AnnounceAsync(appointmentId, "Appointment cancelled", "has been cancelled");
+        await waitlist.OfferOpeningsAsync(current.AffiliationId);
         await stockMonitor.TryEvaluateDepartmentAsync(current.Affiliation.DepartmentId);
         return Result.Ok();
     }

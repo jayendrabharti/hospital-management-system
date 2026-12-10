@@ -35,7 +35,7 @@ public class StockBatch : Entity
     public int QuantityOnHand { get; set; }
     public DateTime ReceivedAtUtc { get; set; }
     /// <summary>Optimistic concurrency token so two issues cannot spend the same units.</summary>
-    public byte[] RowVersion { get; set; } = [];
+    public uint RowVersion { get; set; }
 
     public bool IsExpired(DateOnly today) => ExpiryDate < today;
 }

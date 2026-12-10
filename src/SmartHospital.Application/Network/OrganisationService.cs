@@ -174,9 +174,9 @@ public class OrganisationService(
     public async Task<Doctor?> FindDoctorByEmailAsync(int hospitalId, string email)
     {
         await access.RequireHospitalAsync(hospitalId, Roles.HospitalAdmin);
-        var wanted = email.Trim();
+        var wanted = email.Trim().ToLower();
         await using var db = await dbFactory.CreateAsync();
-        return await db.Doctors.AsNoTracking().FirstOrDefaultAsync(d => d.Email == wanted);
+        return await db.Doctors.AsNoTracking().FirstOrDefaultAsync(d => d.Email.ToLower() == wanted);
     }
 
     /// <summary>Links a doctor to a department, reusing the network-wide doctor record when there is one.</summary>
@@ -191,7 +191,8 @@ public class OrganisationService(
         if (!await db.Departments.AnyAsync(d => d.Id == request.Settings.DepartmentId && d.HospitalId == hospitalId))
             return Result.Fail<ProvisionedAccount>("Choose a department of this hospital.");
 
-        var doctor = await db.Doctors.FirstOrDefaultAsync(d => d.Email == email);
+        var lowered = email.ToLower();
+        var doctor = await db.Doctors.FirstOrDefaultAsync(d => d.Email.ToLower() == lowered);
         if (doctor is not null && await db.Affiliations.AnyAsync(a =>
                 a.DoctorId == doctor.Id && a.DepartmentId == request.Settings.DepartmentId))
             return Result.Fail<ProvisionedAccount>("That doctor is already attached to this department.");

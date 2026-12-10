@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Npgsql;
 using SmartHospital.Application.Common;
 using SmartHospital.Domain.Appointments;
 using SmartHospital.Domain.Common;
@@ -27,6 +27,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Appointment> Appointments => Set<Appointment>();
     public DbSet<AppointmentStatusHistory> AppointmentHistory => Set<AppointmentStatusHistory>();
     public DbSet<Rating> Ratings => Set<Rating>();
+    public DbSet<WaitlistEntry> WaitlistEntries => Set<WaitlistEntry>();
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
     public DbSet<StockLocation> StockLocations => Set<StockLocation>();
     public DbSet<StockBatch> StockBatches => Set<StockBatch>();
@@ -41,8 +42,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
-        // SQL Server forgets the kind of a DateTime; every stored instant is UTC.
+        // Every stored instant is UTC; PostgreSQL (timestamptz) refuses anything not marked as such.
         builder.Properties<DateTime>().HaveConversion<UtcConverter>();
+        builder.Properties<DateTime?>().HaveConversion<NullableUtcConverter>();
         builder.Properties<decimal>().HavePrecision(18, 2);
     }
 
@@ -77,7 +79,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Qualifications).HasMaxLength(200);
             e.Property(x => x.Bio).HasMaxLength(1500);
             e.HasIndex(x => x.Email).IsUnique();
-            e.HasIndex(x => x.UserId).IsUnique().HasFilter("[UserId] IS NOT NULL");
+            e.HasIndex(x => x.UserId).IsUnique().HasFilter("\"UserId\" IS NOT NULL");
         });
         builder.Entity<DoctorAffiliation>(e =>
             e.HasIndex(x => new { x.DoctorId, x.DepartmentId }).IsUnique());
@@ -87,7 +89,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.FullName).HasMaxLength(120);
             e.Property(x => x.Phone).HasMaxLength(30);
             e.Property(x => x.Email).HasMaxLength(200);
-            e.HasIndex(x => x.UserId).IsUnique().HasFilter("[UserId] IS NOT NULL");
+            e.HasIndex(x => x.UserId).IsUnique().HasFilter("\"UserId\" IS NOT NULL");
             e.HasIndex(x => x.Phone);
         });
         builder.Entity<StaffMembership>(e =>
@@ -108,11 +110,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.Property(x => x.Reason).HasMaxLength(500);
             e.Property(x => x.BookedByUserId).HasMaxLength(450);
-            e.Property(x => x.RowVersion).IsRowVersion();
+            e.Property(x => x.RowVersion).HasColumnName("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
             // The database itself refuses a double booking.
-            e.HasIndex(x => new { x.AffiliationId, x.StartUtc, x.SeatNo }).IsUnique().HasFilter("[IsActive] = 1");
-            e.HasIndex(x => new { x.PatientId, x.StartUtc }).IsUnique().HasFilter("[IsActive] = 1");
+            e.HasIndex(x => new { x.AffiliationId, x.StartUtc, x.SeatNo }).IsUnique().HasFilter("\"IsActive\"");
+            e.HasIndex(x => new { x.PatientId, x.StartUtc }).IsUnique().HasFilter("\"IsActive\"");
             e.HasIndex(x => x.StartUtc);
+            e.HasIndex(x => new { x.Status, x.ReminderSentAtUtc, x.StartUtc });
             e.HasOne(x => x.Rating).WithOne(r => r.Appointment).HasForeignKey<Rating>(r => r.AppointmentId);
         });
         builder.Entity<AppointmentStatusHistory>(e =>
@@ -128,6 +131,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => x.HospitalId);
         });
 
+        builder.Entity<WaitlistEntry>(e =>
+        {
+            // One open entry per patient and doctor-at-hospital; joining again updates the dates.
+            e.HasIndex(x => new { x.PatientId, x.AffiliationId }).IsUnique()
+                .HasFilter($"\"Status\" = {(int)WaitlistStatus.Waiting}");
+            e.HasIndex(x => new { x.AffiliationId, x.Status, x.CreatedAtUtc });
+        });
+
         builder.Entity<InventoryItem>(e =>
         {
             e.Property(x => x.Name).HasMaxLength(150);
@@ -138,14 +149,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<StockLocation>(e =>
         {
             e.Property(x => x.Name).HasMaxLength(100);
-            e.HasIndex(x => x.DepartmentId).IsUnique().HasFilter("[DepartmentId] IS NOT NULL");
+            e.HasIndex(x => x.DepartmentId).IsUnique().HasFilter("\"DepartmentId\" IS NOT NULL");
         });
         builder.Entity<StockBatch>(e =>
         {
             e.Property(x => x.BatchNo).HasMaxLength(50);
-            e.Property(x => x.RowVersion).IsRowVersion();
+            e.Property(x => x.RowVersion).HasColumnName("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
             e.HasIndex(x => new { x.LocationId, x.ItemId, x.BatchNo }).IsUnique();
-            e.ToTable(t => t.HasCheckConstraint("CK_StockBatches_Quantity", "[QuantityOnHand] >= 0"));
+            e.ToTable(t => t.HasCheckConstraint("CK_StockBatches_Quantity", "\"QuantityOnHand\" >= 0"));
         });
         builder.Entity<StockMovement>(e =>
         {
@@ -163,7 +174,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.ReviewNote).HasMaxLength(300);
             e.HasIndex(x => new { x.HospitalId, x.Status });
             e.HasIndex(x => new { x.DepartmentId, x.ItemId }).IsUnique()
-                .HasFilter($"[Status] = {(int)AllocationStatus.Suggested} AND [Source] = {(int)AllocationSource.System}");
+                .HasFilter($"\"Status\" = {(int)AllocationStatus.Suggested} AND \"Source\" = {(int)AllocationSource.System}");
         });
 
         builder.Entity<ForecastResult>(e =>
@@ -176,7 +187,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.Property(x => x.Message).HasMaxLength(500);
             e.HasIndex(x => new { x.LocationId, x.ItemId, x.Type, x.BatchId }).IsUnique()
-                .HasFilter($"[Status] <> {(int)AlertStatus.Resolved}");
+                .HasFilter($"\"Status\" <> {(int)AlertStatus.Resolved}");
             e.HasIndex(x => new { x.HospitalId, x.Status });
         });
         builder.Entity<InsightDigest>(e =>
@@ -217,8 +228,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     }
 
     private sealed class UtcConverter() : ValueConverter<DateTime, DateTime>(
-        value => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value,
+        value => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : DateTime.SpecifyKind(value, DateTimeKind.Utc),
         value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    private sealed class NullableUtcConverter() : ValueConverter<DateTime?, DateTime?>(
+        value => value == null ? null : value.Value.Kind == DateTimeKind.Local
+            ? value.Value.ToUniversalTime() : DateTime.SpecifyKind(value.Value, DateTimeKind.Utc),
+        value => value == null ? null : DateTime.SpecifyKind(value.Value, DateTimeKind.Utc));
 }
 
 public class AppDbContextFactory(IDbContextFactory<AppDbContext> inner) : IAppDbContextFactory
@@ -227,13 +243,13 @@ public class AppDbContextFactory(IDbContextFactory<AppDbContext> inner) : IAppDb
         await inner.CreateDbContextAsync(cancellationToken);
 }
 
-public class SqlServerErrorClassifier : IDbErrorClassifier
+public class PostgresErrorClassifier : IDbErrorClassifier
 {
     public bool IsUniqueViolation(Exception exception)
     {
         for (var current = exception; current is not null; current = current.InnerException!)
         {
-            if (current is SqlException { Number: 2601 or 2627 }) return true;
+            if (current is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }) return true;
         }
 
         return false;

@@ -11,10 +11,16 @@ cd C:\Users\ACER\Documents\PROGRAMMING\hospital-management-system
 | Needed | Check with | Expected |
 |---|---|---|
 | .NET 10 SDK | `dotnet --version` | `10.0.xxx` (built with 10.0.403) |
-| SQL Server LocalDB | `sqllocaldb info` | lists `MSSQLLocalDB` |
+| PostgreSQL 15+ on `localhost:5432` | `psql -U postgres -h localhost -c "select 1"` | prints `1` |
 
-LocalDB is the database. It installs with Visual Studio and runs as a small background process on demand, so
-**Docker is not needed.** (An optional Docker route is at the end.)
+PostgreSQL is the database. The quickest way to get one is Docker (user and password `postgres`):
+
+```powershell
+docker run -d --name smarthospital-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17
+```
+
+Next time use `docker start smarthospital-pg`. A normal PostgreSQL install works equally well; set
+`ConnectionStrings__DefaultConnection` if yours differs from the default in `appsettings.json`.
 
 ## 2. First time only
 
@@ -34,7 +40,7 @@ dotnet run --project src/SmartHospital.Web --launch-profile http
 What happens:
 
 1. The project builds (first time: about a minute because packages download).
-2. In Development the app creates the `SmartHospital` database in LocalDB, applies the migrations and, **only if the
+2. In Development the app applies the migrations to the `smarthospital` database and, **only if the
    database is empty,** fills it with demo data. This takes about a minute the first time. Later starts take seconds.
 3. When you see this line the site is ready:
 
@@ -92,17 +98,13 @@ taskkill /PID <the number shown> /F
 
 Check it is stopped: `Get-NetTCPConnection -LocalPort 5102 -State Listen` should print nothing.
 
-Stopping the app does **not** delete data. The database stays in LocalDB.
+Stopping the app does **not** delete data. The database stays in PostgreSQL.
 
 ### Stop the database as well (optional)
 
-LocalDB shuts itself down when idle, so this is rarely needed. To do it by hand:
-
 ```powershell
-sqllocaldb stop MSSQLLocalDB
+docker stop smarthospital-pg
 ```
-
-It restarts automatically the next time the app connects.
 
 ## 5. Everyday commands
 
@@ -136,10 +138,9 @@ Anything you did in the app (bookings, approvals, ratings) is lost by a reset. T
 ## 7. Look inside the database (optional)
 
 ```powershell
-sqlcmd -S "(localdb)\mssqllocaldb" -d SmartHospital -Q "select count(*) from Appointments"
+docker exec smarthospital-pg psql -U postgres -d smarthospital -c 'select count(*) from "Appointments"' 
 ```
 
-In Visual Studio you can also use **View > SQL Server Object Explorer > (localdb)\MSSQLLocalDB**.
 
 ## 8. Turn on the written AI digest (optional)
 
@@ -159,29 +160,20 @@ Restart the app. Each digest is a paid API call and only totals and rates are se
 |---|---|
 | `Unable to find package` or restore errors | No internet on first run. Connect and rerun. |
 | `dotnet ef` says command not found | Run `dotnet tool restore` once. |
-| Cannot connect to `(localdb)\mssqllocaldb` | `sqllocaldb info` shows nothing: install LocalDB (Visual Studio installer, "SQL Server Express LocalDB"). |
+| `Failed to connect to 127.0.0.1:5432` / `Connection refused` | PostgreSQL is not running. `docker start smarthospital-pg`. |
 | Port 5102 already in use | An old copy is running. Stop it (section 4). |
 | Site says "Failed to determine the https port" in the log | Harmless when using the `http` profile. |
 | Pages look empty or dates look old | Demo data is stale. Reset (section 6). |
 | Browser shows a certificate warning on https | Run `dotnet dev-certs https --trust`. |
 | First start seems frozen for a minute | It is seeding about 40,000 appointments. Wait for "Now listening". |
 
-## 10. Optional: SQL Server in Docker instead of LocalDB
+## 10. Run the whole thing as the Render image
 
-This is an alternative, **not used or tested in this project** (all verification here used LocalDB). Use it only if
-LocalDB is unavailable, for example on Mac or Linux.
-
-```powershell
-docker run -d --name smarthospital-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="Your_strong_Passw0rd" -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
-
-$env:ConnectionStrings__DefaultConnection = "Server=localhost,1433;Database=SmartHospital;User Id=sa;Password=Your_strong_Passw0rd;TrustServerCertificate=True"
-dotnet run --project src/SmartHospital.Web --launch-profile http
-```
-
-The environment variable overrides the LocalDB connection string for that terminal window only. The app then creates
-and seeds the database inside the container exactly as it does in LocalDB. To stop and remove it:
+The Dockerfile runs PostgreSQL and the app in one container, seeded with demo data on every start:
 
 ```powershell
-docker stop smarthospital-sql
-docker rm smarthospital-sql
+docker build -t smart-hospital .
+docker run --rm -p 8080:10000 smart-hospital
 ```
+
+Open <http://localhost:8080> once the log says `Now listening`. Stopping the container discards the database.

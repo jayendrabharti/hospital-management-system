@@ -16,7 +16,7 @@ Web ──► Application ◄── Infrastructure
 * **Application** holds the use cases as services, plus the interfaces other layers implement (`IAppDbContext`,
   `IForecaster`, `ISlotRecommender`, `IInsightNarrator`, `IRealtimeBus`). Every service checks who is asking through
   `AccessGuard`, so access control does not depend on a page hiding a button.
-* **Infrastructure** implements data access (EF Core, SQL Server), Identity, the live-update bus, the daily forecast job
+* **Infrastructure** implements data access (EF Core, PostgreSQL), Identity, the live-update bus, the daily forecast job
   and the demo seeder.
 * **AI** is ML.NET plus the optional Claude call.
 * **Web** is Blazor Interactive Server with MudBlazor. Identity pages are static server-rendered forms.
@@ -56,6 +56,17 @@ pages and the insights dashboard.
 When leave or an ended session means an upcoming booking no longer fits, it is flagged, reception sees it, and the
 patient is told with a suggested alternative.
 
+**Fewer missed and empty places.** `ReminderService` sends one reminder about 24 hours ahead (claimed with a conditional
+update so it cannot go twice). `WaitlistService` holds patients waiting for a doctor between two dates. Every change that
+can free a place (cancel, reschedule, new session, extra session, leave withdrawn) calls `OfferOpeningsAsync`, which
+offers each free place to one patient, longest waiting first, holding it from the rest of the waitlist for two hours. It
+never books for anyone and never throws, so it cannot undo the change that triggered it. `ReminderJob` runs both
+housekeeping steps every 10 minutes.
+
+**Queue estimate.** `QueueRules.Position` (Domain) is a pure function over the doctor's list for the day: people ahead,
+live delay (the latest visit to start, or anyone checked in and waiting past their time) or the clinic's 90-day typical
+delay, and an expected time that is never in the past. The patient page follows the doctor's topic on the live bus.
+
 Times are stored in UTC. Each hospital has an IANA time zone and sessions are written in local time.
 
 ## Inventory
@@ -70,6 +81,11 @@ drafts a *Suggested* allocation request. Booking is never blocked by stock. A ph
 transfers stock in the same step, or rejects it. Both are written to the audit trail, including whether the suggestion
 was accepted or overridden.
 
+**Rebalancing** uses the same state as the stock check (one loader in `StockMonitor`, so need is computed one way).
+`StockMath.ExpiryOutlook` walks batches in issue order to find units that will probably expire unused; the alert rules
+use it too. `Rebalancer.Plan` (Domain) then matches givers to takers: expiring stock first, then the central pharmacy,
+then plain surplus only for what the centre cannot cover. Moves happen only when a pharmacist presses Transfer.
+
 ## AI
 
 | Feature | How it works |
@@ -78,6 +94,7 @@ was accepted or overridden.
 | Smart slot suggestions | A weighted score with weights in configuration: soonness, preferred time of day, doctor rating, hospital rating, expected load and the session's usual punctuality. Every suggestion lists its reasons. |
 | Inventory alerts | Thresholds for low stock, projected stock-out and expiry risk, plus ML.NET spike detection for unusual consumption. Each carries a suggested quantity. |
 | Operational insights | Peak-hours heatmap, weekly waiting, no-show and cancellation trends, doctor utilisation, stock use and waste. |
+| Bottlenecks | `BottleneckDetector` (AI project) applies explainable thresholds to the next 14 days' capacity, the last 30 days' trends and open stock alerts. Findings that name a doctor are flagged and stay out of the digest. |
 | Weekly digest (optional) | Aggregated, anonymised figures go to Claude (`claude-opus-5-5`, medium effort, with server-side fallback on a refusal). Output is labelled AI-generated and rendered as encoded text. |
 
 Nothing clinical is automated. Every AI output is a suggestion, and acceptances and overrides are audited.
@@ -100,7 +117,10 @@ Nothing clinical is automated. Every AI output is a suggestion, and acceptances 
 * **Rating averages** are recomputed from the ratings table in single statements just after the rating is saved. This
   cannot drift, and it avoids a deadlock that putting both in one transaction invites.
 * **Added beyond the plan:** a forecast-versus-actual overlay on the forecast chart, doctor leave impact preview, a
-  role-based workspace on the home page, and the audit trail pages.
+  role-based workspace on the home page, the audit trail pages, day-before reminders, the waitlist, the patient's queue
+  estimate, rebalancing between departments, and bottleneck detection.
+* **Waitlist offers are not reservations.** Holding a seat for a patient who may not answer would leave it empty, which
+  is the waste the waitlist exists to prevent. An offer is held only against other waitlisted patients, for two hours.
 
 ## Known limits
 
@@ -108,3 +128,5 @@ Nothing clinical is automated. Every AI output is a suggestion, and acceptances 
 * Search shows up to 200 doctors.
 * The seeder creates about 33,000 appointments, so the first start takes about a minute.
 * Walk-in patients are matched by exact phone or email, or by name among patients the hospital already knows.
+* "Today" for search and suggestions starts from the UTC date minus one day, so hospitals west of UTC keep their evening
+  slots; past times are filtered by the slot engine. (An earlier version started at the UTC date and lost them.)

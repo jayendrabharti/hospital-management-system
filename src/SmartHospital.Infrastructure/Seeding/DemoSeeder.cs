@@ -55,6 +55,7 @@ public class DemoSeeder(
         var affiliations = await SeedDoctorsAsync(faker, hospitals, departments);
         var patients = await SeedPatientsAsync(faker);
         var visits = await SeedAppointmentsAsync(affiliations, patients);
+        await SeedWaitlistAsync(affiliations[0], patients);
         await SeedRatingAveragesAsync();
         await SeedStockAsync(hospitals, departments, locations, items, visits);
         await transaction.CommitAsync();
@@ -375,6 +376,23 @@ public class DemoSeeder(
         return visits;
     }
 
+    /// <summary>Three patients waiting for the demo doctor at Riverside this week, so reception sees a waitlist.</summary>
+    private async Task SeedWaitlistAsync(DoctorAffiliation demoPractice, List<Patient> patients)
+    {
+        db.ChangeTracker.Clear();
+        for (var i = 1; i <= 3; i++)
+        {
+            db.WaitlistEntries.Add(new WaitlistEntry
+            {
+                PatientId = patients[i].Id, AffiliationId = demoPractice.Id,
+                EarliestDate = _today.AddDays(1), LatestDate = _today.AddDays(4 + i),
+                CreatedAtUtc = _now.AddDays(-4 + i).AddHours(-3),
+            });
+        }
+
+        await db.SaveChangesAsync();
+    }
+
     private async Task FlushAsync(List<Appointment> pending)
     {
         db.Appointments.AddRange(pending);
@@ -551,6 +569,9 @@ public class DemoSeeder(
         }
 
         Shelve(DeptLocation(Dept(1, "Paediatrics")), Item("Zinc oxide ointment").Id, 90, 12);
+        // General Medicine will not get through this before it expires, while Dermatology next door is short:
+        // the rebalancing suggestion on the requests page.
+        Shelve(DeptLocation(Dept(0, "General Medicine")), Item("Mupirocin ointment").Id, 60, 10);
         Shelve(DeptLocation(Dept(2, "Dermatology")), Item("Betamethasone ointment").Id, 6, -5);
 
         foreach (var hospital in hospitals)

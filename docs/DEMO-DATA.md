@@ -188,11 +188,16 @@ changes them (for example approving a request).
 | **A hospital awaiting approval.** Northgate Community Hospital. | Platform admin: Hospital approvals. |
 | **A patient with history.** Jordan Lee has past visits with Dr. Sam Carter (some unrated) and one upcoming visit. | Patient: My appointments, History tab, "Rate visit". |
 | **A doctor with a busy day.** Dr. Sam Carter has today's visits, some already checked in. | Doctor: Today's queue. |
+| **Expiring stock in the wrong department.** Riverside General Medicine holds an extra 60 Mupirocin expiring in 10 days, far more than it will use by then, while Dermatology is short. | Pharmacy: Allocation requests, "Even out stock between departments". |
+| **A waitlist.** Three patients are waiting for Dr. Sam Carter at Riverside from tomorrow for the next 5 to 7 days. When a place opens in those dates (a cancellation, an extra session) the longest-waiting patients are offered free times, shown under "Last offered". | Reception: Today's board, "Waitlist". |
 
 Only Riverside has staff logins, so the three scenarios marked "not by demo login" can be seen only by looking in the
 database; there is no screen for them without a staff account at those hospitals.
 
 ## Forecasts and alerts after seeding
+
+Reminders: the reminder job sends one about a day before each confirmed visit. Only the demo patient has an account, so
+only Jordan Lee's reminders show in an inbox; the others are just marked as sent.
 
 When seeding finishes the app runs the forecast job once. That produces forecasts for 88 series (24 departments'
 appointment demand plus 64 department-item consumption series), picks a model for each, evaluates every stock rule and

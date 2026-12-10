@@ -2,8 +2,11 @@
 @attribute [Authorize(Roles = Roles.Patient)]
 @inherits LiveComponentBase
 @using SmartHospital.Application.Appointments
+@using SmartHospital.Domain.Appointments
 @inject BookingService Bookings
 @inject PatientService Patients
+@inject QueueService Queue
+@inject WaitlistService Waitlist
 @inject ISnackbar Snackbar
 @inject IDialogService Dialogs
 
@@ -40,12 +43,56 @@ else
                             </div>
                         }
                     </div>
+                    @if (queue.GetValueOrDefault(a.Id) is { } place)
+                    {
+                        <MudAlert Severity="Severity.Info" Class="mt-2" Dense="true" Icon="@Icons.Material.Filled.HourglassTop">
+                            <b>Today:</b> @PeopleAhead(place.PeopleAhead)
+                            · @(place.DelayMinutes < 3 ? "the doctor is running on time" : $"the doctor is running about {place.DelayMinutes:0} min late")@(place.DelayIsLive ? "" : " (usual for this clinic)")
+                            · expect to be seen around <b>@Display.Time(HospitalTime.ToLocal(place.ExpectedStartUtc, a.TimeZoneId))</b>.
+                        </MudAlert>
+                    }
                     @if (a.NeedsReschedule)
                     {
                         <MudAlert Severity="Severity.Warning" Class="mt-2" Dense="true">
                             The doctor's schedule changed. Please choose a new time.
                         </MudAlert>
                     }
+                </MudPaper>
+            }
+        </MudTabPanel>
+        <MudTabPanel Text="@($"Waitlist ({waiting.Count(w => w.Status == WaitlistStatus.Waiting)})")">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                When a place opens up with a doctor you are waiting for, you get a message with the time. Booking it is up to you.
+            </MudText>
+            @if (waiting.Count == 0)
+            {
+                <MudText Class="mud-text-secondary">
+                    You are not waiting for anyone. If a doctor has no time that suits you, join their waitlist from the booking page.
+                </MudText>
+            }
+            @foreach (var w in waiting)
+            {
+                <MudPaper Class="pa-3 mb-2" Outlined="true" @key="w.Id">
+                    <div class="d-flex flex-wrap justify-space-between align-center gap-2">
+                        <div>
+                            <MudText><b>@w.DoctorName</b> · @w.DepartmentName · @w.HospitalName</MudText>
+                            <MudText Typo="Typo.body2">
+                                @Display.Day(w.EarliestDate) to @Display.Day(w.LatestDate)
+                                @if (w.LastOfferedSlotLocal is { } offered && w.Status == WaitlistStatus.Waiting)
+                                {
+                                    <span> · last offered @Display.When(offered)</span>
+                                }
+                            </MudText>
+                            <MudChip T="string" Size="Size.Small" Color="@(w.Status == WaitlistStatus.Waiting ? Color.Secondary : Color.Default)">@Display.Words(w.Status)</MudChip>
+                        </div>
+                        @if (w.Status == WaitlistStatus.Waiting)
+                        {
+                            <div class="d-flex gap-2">
+                                <MudButton Href="@($"/book/{w.AffiliationId}")" Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small">See times</MudButton>
+                                <MudButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small" OnClick="() => LeaveAsync(w)">Leave</MudButton>
+                            </div>
+                        }
+                    </div>
                 </MudPaper>
             }
         </MudTabPanel>
@@ -78,6 +125,9 @@ else
 
 @code {
     private List<AppointmentView>? items;
+    private Dictionary<int, QueuePosition> queue = [];
+    private List<WaitlistView> waiting = [];
+    private readonly HashSet<int> watchedDoctors = [];
 
     private List<AppointmentView> Upcoming => items!.Where(IsOpen).OrderBy(a => a.StartUtc).ToList();
     private List<AppointmentView> History => items!.Where(a => !IsOpen(a)).ToList();
@@ -94,7 +144,30 @@ else
             Listen(Topics.User(userId), LoadAsync, RealtimeEventType.AppointmentChanged, RealtimeEventType.NotificationReceived);
     }
 
-    private async Task LoadAsync() => items = await Bookings.ListMineAsync();
+    private async Task LoadAsync()
+    {
+        items = await Bookings.ListMineAsync();
+        queue = await Queue.GetMyQueueStatusAsync();
+        waiting = await Waitlist.ListMineAsync();
+
+        // Follow the doctor's list today, so the estimate moves as the clinic does.
+        foreach (var doctorId in items.Where(a => queue.ContainsKey(a.Id)).Select(a => a.DoctorId))
+            if (watchedDoctors.Add(doctorId))
+                Listen(Topics.Doctor(doctorId), LoadAsync, RealtimeEventType.AppointmentChanged);
+    }
+
+    private static string PeopleAhead(int count) => count switch
+    {
+        0 => "you are next",
+        1 => "1 person ahead of you",
+        _ => $"{count} people ahead of you",
+    };
+
+    private async Task LeaveAsync(WaitlistView w)
+    {
+        Snackbar.Report(await Waitlist.LeaveAsync(w.Id), "You have left the waitlist.");
+        await LoadAsync();
+    }
 
     private async Task CancelAsync(AppointmentView a)
     {

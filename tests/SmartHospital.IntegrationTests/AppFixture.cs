@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using SmartHospital.Application.Common;
 using SmartHospital.Infrastructure.Data;
 
@@ -29,7 +30,10 @@ public sealed class TestCurrentUser(SignedIn signedIn) : ICurrentUser
     public Task<UserIdentity?> GetAsync() => Task.FromResult(signedIn.User);
 }
 
-/// <summary>Hosts the real application against its own LocalDB database, dropped afterwards.</summary>
+/// <summary>
+/// Hosts the real application against its own PostgreSQL database, dropped afterwards. Point it at a server
+/// with the TEST_DB_CONNECTION environment variable (defaults to a local postgres/postgres on 5432).
+/// </summary>
 public class AppFixture : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private readonly string _database = $"SmartHospital_Test_{Guid.NewGuid():N}";
@@ -39,10 +43,13 @@ public class AppFixture : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        var server = Environment.GetEnvironmentVariable("TEST_DB_CONNECTION")
+                     ?? "Host=localhost;Port=5432;Username=postgres;Password=postgres";
         builder.UseSetting("ConnectionStrings:DefaultConnection",
-            $"Server=(localdb)\\mssqllocaldb;Database={_database};Trusted_Connection=True;TrustServerCertificate=True");
+            new NpgsqlConnectionStringBuilder(server) { Database = _database.ToLowerInvariant() }.ConnectionString);
         builder.UseSetting("Database:MigrateOnStartup", "true");
         builder.UseSetting("Jobs:Forecasting", "false");
+        builder.UseSetting("Jobs:Reminders", "false");
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<TimeProvider>(Clock);
@@ -75,6 +82,7 @@ public class AppFixture : WebApplicationFactory<Program>, IAsyncLifetime
             await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureDeletedAsync();
         }
 
+        NpgsqlConnection.ClearAllPools();
         await base.DisposeAsync();
     }
 }

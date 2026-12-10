@@ -4,6 +4,7 @@
 @using SmartHospital.Application.Appointments
 @inject QueueService Queue
 @inject BookingService Bookings
+@inject WaitlistService Waitlist
 @inject ISnackbar Snackbar
 @inject IDialogService Dialogs
 
@@ -36,6 +37,33 @@
                         </div>
                     }
                 </MudPaper>
+            }
+
+            @if (waiting.Count > 0)
+            {
+                <MudExpansionPanels Class="mb-4" Outlined="true">
+                    <MudExpansionPanel Text="@($"Waitlist ({waiting.Count} waiting for a place)")">
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+                            Longest waiting first. Freed places are offered to them automatically; you can also call and book for them.
+                        </MudText>
+                        <MudSimpleTable Dense="true" Elevation="0" Class="table-scroll">
+                            <thead><tr><th>Patient</th><th>Doctor</th><th>Dates</th><th>Waiting since</th><th>Last offered</th><th></th></tr></thead>
+                            <tbody>
+                            @foreach (var w in waiting)
+                            {
+                                <tr>
+                                    <td>@w.PatientName<br /><span class="muted">@w.PatientPhone</span></td>
+                                    <td>@w.DoctorName<br /><span class="muted">@w.DepartmentName</span></td>
+                                    <td>@Display.Day(w.EarliestDate) – @Display.Day(w.LatestDate)</td>
+                                    <td>@Display.When(HospitalTime.ToLocal(w.CreatedAtUtc, w.TimeZoneId))</td>
+                                    <td>@(w.LastOfferedSlotLocal is { } offered ? Display.When(offered) : "—")</td>
+                                    <td><MudButton Size="Size.Small" Color="Color.Error" OnClick="() => RemoveAsync(w)">Remove</MudButton></td>
+                                </tr>
+                            }
+                            </tbody>
+                        </MudSimpleTable>
+                    </MudExpansionPanel>
+                </MudExpansionPanels>
             }
 
             <MudTable Items="Rows" Hover="true" Dense="true" Breakpoint="Breakpoint.Md">
@@ -82,11 +110,12 @@
 @code {
     private DayBoard? board;
     private List<AppointmentView> moving = [];
+    private List<WaitlistView> waiting = [];
     private string filter = "";
     private bool openOnly = true;
 
     protected override string[] StaffRoles => [Roles.Receptionist, Roles.HospitalAdmin];
-    protected override RealtimeEventType[] LiveEvents => [RealtimeEventType.AppointmentChanged];
+    protected override RealtimeEventType[] LiveEvents => [RealtimeEventType.AppointmentChanged, RealtimeEventType.WaitlistChanged];
 
     private IEnumerable<AppointmentView> Rows => board!.Appointments.Where(a =>
         (!openOnly || a.Status is AppointmentStatus.Confirmed or AppointmentStatus.CheckedIn or AppointmentStatus.InProgress)
@@ -99,6 +128,14 @@
     {
         board = await Queue.GetBoardAsync(HospitalId);
         moving = await Queue.GetNeedingRescheduleAsync(HospitalId);
+        waiting = await Waitlist.ListForHospitalAsync(HospitalId);
+    }
+
+    private async Task RemoveAsync(WaitlistView w)
+    {
+        if (!await Dialogs.ConfirmAsync("Remove from waitlist", $"Remove {w.PatientName} from {w.DoctorName}'s waitlist?", "Remove")) return;
+        Snackbar.Report(await Waitlist.LeaveAsync(w.Id), "Removed from the waitlist.");
+        await LoadAsync();
     }
 
     private static string Waiting(AppointmentView a)

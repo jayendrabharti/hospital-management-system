@@ -49,9 +49,11 @@ public class RecommendationService(
         if (query.AffiliationIds.Count == 0) return [];
 
         var now = clock.GetUtcNow().UtcDateTime;
-        var today = DateOnly.FromDateTime(now);
-        var from = query.From ?? today;
-        var to = query.To ?? from.AddDays(DefaultHorizonDays);
+        var utcToday = DateOnly.FromDateTime(now);
+        // West of UTC the UTC date is already tomorrow in the evening. Start a day early so tonight's
+        // slots are not lost; the slot engine drops past times anyway.
+        var from = query.From ?? utcToday.AddDays(-1);
+        var to = query.To ?? utcToday.AddDays(DefaultHorizonDays);
 
         var slots = await availability.GetSlotsAsync(query.AffiliationIds, from, to);
         if (slots.Values.All(s => s.Count == 0)) return [];

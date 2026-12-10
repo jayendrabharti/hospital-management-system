@@ -85,6 +85,12 @@ public class InsightsService(
         {
             i.Item, i.Category, i.ConsumedLast30Days, i.ConsumedPrevious30Days, i.WastedLast90Days, i.OnHand,
         }),
+        // Findings that name a doctor stay here; only their kind and department go out.
+        bottlenecks = insights.Bottlenecks.Select(b => new
+        {
+            kind = b.Kind.ToString(), severity = b.Severity.ToString(), area = b.Area,
+            finding = b.NamesPerson ? null : b.Finding,
+        }),
     });
 
     private static double? Round(double? value) => value is { } v ? Math.Round(v, 1) : null;

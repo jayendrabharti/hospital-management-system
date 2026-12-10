@@ -3,9 +3,12 @@
 @using SmartHospital.Application.Appointments
 @using SmartHospital.Application.Discovery
 @using SmartHospital.Domain.Network
+@using SmartHospital.Application.Scheduling
 @inject DiscoveryService Discovery
 @inject PatientService Patients
 @inject BookingService Bookings
+@inject WaitlistService Waitlist
+@inject AvailabilityService Availability
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 
@@ -52,6 +55,34 @@ else
             </div>
         </MudPaper>
     }
+    else
+    {
+        <MudPaper Class="pa-4 mt-6" Outlined="true">
+            <MudText Typo="Typo.h6">No time that suits you?</MudText>
+            @if (onList is not null)
+            {
+                <MudText Class="mb-2">
+                    You are on the waitlist for @Display.Day(onList.EarliestDate) to @Display.Day(onList.LatestDate).
+                    We will message you when a place opens up then. You can change the dates below.
+                </MudText>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+                    Join the waitlist for the dates you could come. When someone cancels or the doctor adds a session,
+                    the people who have waited longest are told first. You still choose whether to book.
+                </MudText>
+            }
+            <div class="d-flex flex-wrap gap-3 align-center">
+                <DateField @bind-Value="waitFrom" Label="From" />
+                <DateField @bind-Value="waitTo" Label="To" />
+                <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="JoinWaitlistAsync" Disabled="busy"
+                           StartIcon="@Icons.Material.Filled.PlaylistAdd">
+                    @(onList is null ? "Join the waitlist" : "Update dates")
+                </MudButton>
+            </div>
+        </MudPaper>
+    }
 }
 
 @code {
@@ -69,6 +100,9 @@ else
     private SlotPicker.Choice? choice;
     private SlotPicker? picker;
     private IReadOnlyList<int> scope = [];
+    private DateOnly? waitFrom;
+    private DateOnly? waitTo;
+    private WaitlistView? onList;
 
     private IReadOnlyList<int> Scope => scope;
 
@@ -85,7 +119,35 @@ else
         }
 
         scope = [AffiliationId];
+        if (card is not null && patient is not null)
+        {
+            var today = Availability.Today(card.TimeZoneId);
+            onList = (await Waitlist.ListMineAsync())
+                .FirstOrDefault(w => w.AffiliationId == AffiliationId && w.Status == WaitlistStatus.Waiting);
+            waitFrom = onList?.EarliestDate ?? today;
+            waitTo = onList?.LatestDate ?? today.AddDays(6);
+        }
+
         loaded = true;
+    }
+
+    private async Task JoinWaitlistAsync()
+    {
+        if (waitFrom is not { } from || waitTo is not { } to)
+        {
+            Snackbar.Add("Choose both dates.", Severity.Warning);
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            if (Snackbar.Report(await Waitlist.JoinAsync(AffiliationId, from, to),
+                    onList is null ? "You are on the waitlist." : "Waitlist dates updated."))
+                onList = (await Waitlist.ListMineAsync())
+                    .FirstOrDefault(w => w.AffiliationId == AffiliationId && w.Status == WaitlistStatus.Waiting);
+        }
+        finally { busy = false; }
     }
 
     private void SetScope(bool value)

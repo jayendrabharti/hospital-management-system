@@ -10,6 +10,8 @@ public enum AppointmentStatus { Confirmed, CheckedIn, InProgress, Completed, Can
 
 public enum AppointmentSource { Patient, Reception }
 
+public enum WaitlistStatus { Waiting, Booked, Cancelled, Expired }
+
 public enum ItemCategory { Ointment, Tablet, Injection, Syrup, Consumable, Other }
 
 public enum StockLocationType { CentralPharmacy, Department }

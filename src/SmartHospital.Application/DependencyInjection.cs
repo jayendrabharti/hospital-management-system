@@ -32,6 +32,8 @@ public static class DependencyInjection
         services.AddScoped<QueueService>();
         services.AddScoped<PatientService>();
         services.AddScoped<RatingService>();
+        services.AddScoped<WaitlistService>();
+        services.AddScoped<ReminderService>();
 
         services.AddScoped<CatalogService>();
         services.AddScoped<StockLedger>();

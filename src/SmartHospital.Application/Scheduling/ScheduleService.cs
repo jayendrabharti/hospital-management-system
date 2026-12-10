@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SmartHospital.Application.Ai;
+using SmartHospital.Application.Appointments;
 using SmartHospital.Application.Common;
 using SmartHospital.Application.Notifications;
 using SmartHospital.Domain.Common;
@@ -62,6 +63,7 @@ public class ScheduleService(
     IAppDbContextFactory dbFactory,
     AccessGuard access,
     RecommendationService recommendations,
+    WaitlistService waitlist,
     Notifier notifier,
     IRealtimeBus bus,
     TimeProvider clock)
@@ -110,6 +112,7 @@ public class ScheduleService(
         db.ScheduleTemplates.Add(template);
         await db.SaveChangesAsync();
         Publish(affiliation);
+        await waitlist.OfferOpeningsAsync(affiliation.Id);
         return Result.Ok();
     }
 
@@ -208,6 +211,7 @@ public class ScheduleService(
         await db.SaveChangesAsync();
         await RefreshImpactAsync([affiliation.Id]);
         Publish(affiliation);
+        await waitlist.OfferOpeningsAsync(affiliation.Id);
         return Result.Ok();
     }
 
@@ -223,6 +227,7 @@ public class ScheduleService(
         await db.SaveChangesAsync();
         await RefreshImpactAsync([affiliation.Id]);
         Publish(affiliation);
+        await waitlist.OfferOpeningsAsync(affiliation.Id);
         return Result.Ok();
     }
 

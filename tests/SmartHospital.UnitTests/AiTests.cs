@@ -181,7 +181,13 @@ public class DigestPrivacyTests
     {
         var insights = new HospitalInsights("Secret Hospital", 10, 12, 11, 0.1, 0.05, 0.5, 2, [],
             [], [new DoctorUtilisation("Dr. Jane Private", "Dermatology", 5, 10)],
-            [new DepartmentDemand("Dermatology", 10, 20, 9)], [new ItemUsage("Mupirocin", "Ointment", 5, 4, 0, 30)]);
+            [new DepartmentDemand("Dermatology", 10, 20, 9)], [new ItemUsage("Mupirocin", "Ointment", 5, 4, 0, 30)],
+            [
+                new Bottleneck(BottleneckKind.DoctorFullyBooked, AlertSeverity.Warning, "Dermatology",
+                    "Dr. Jane Private is 95% booked for the next 7 days.", "Open an extra session.", NamesPerson: true),
+                new Bottleneck(BottleneckKind.DemandOverCapacity, AlertSeverity.Critical, "Dermatology",
+                    "Expected demand in Dermatology is 110% of places.", "Add a session."),
+            ]);
 
         var json = InsightsService.Anonymise(insights);
 
@@ -189,5 +195,7 @@ public class DigestPrivacyTests
         Assert.DoesNotContain("Jane", json);
         Assert.Contains("Doctor 1", json);
         Assert.Contains("Mupirocin", json);
+        Assert.Contains("DoctorFullyBooked", json);
+        Assert.Contains("110%", json);
     }
 }

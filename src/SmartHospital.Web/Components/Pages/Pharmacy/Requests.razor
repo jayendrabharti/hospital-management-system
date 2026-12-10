@@ -8,6 +8,7 @@
 @inject AllocationService Allocations
 @inject OrganisationService Organisation
 @inject CatalogService Catalog
+@inject StockService Stock
 @inject AccessGuard Access
 @inject ISnackbar Snackbar
 
@@ -54,6 +55,38 @@
             </MudPaper>
         }
 
+        @if (rebalancing.Count > 0)
+        {
+            <MudPaper Class="pa-4 mt-4">
+                <MudText Typo="Typo.h6">Even out stock between departments</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                    Stock that one department will not use before it expires, or surplus the central pharmacy cannot replace,
+                    moved to a department that needs it. Transfers take the earliest expiry first.
+                </MudText>
+                @foreach (var r in rebalancing)
+                {
+                    var key = Key(r);
+                    <div class="d-flex flex-wrap justify-space-between align-center gap-2 py-2" @key="key">
+                        <div>
+                            <MudText><b>@r.ItemName</b>: @r.Move.FromName → @r.Move.ToName, @r.Move.Quantity @(r.Unit)(s)</MudText>
+                            <MudChip T="string" Size="Size.Small" Color="@(r.Move.Reason == RebalanceReason.ExpiringStock ? Color.Warning : Color.Info)">
+                                @(r.Move.Reason == RebalanceReason.ExpiringStock ? "Would expire unused" : "Central pharmacy cannot cover")
+                            </MudChip>
+                        </div>
+                        @if (canReview)
+                        {
+                            <div class="d-flex gap-2 align-center">
+                                <MudNumericField T="int" Value="moveQuantities.GetValueOrDefault(key, r.Move.Quantity)"
+                                                 ValueChanged="v => moveQuantities[key] = v" Min="1" Label="Move"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:110px" />
+                                <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="() => RebalanceAsync(r)" Disabled="busy">Transfer</MudButton>
+                            </div>
+                        }
+                    </div>
+                }
+            </MudPaper>
+        }
+
         <MudPaper Class="pa-4 mt-4">
             <MudText Typo="Typo.h6">New request</MudText>
             <MudGrid Spacing="2" Class="align-center">
@@ -85,6 +118,8 @@
 
 @code {
     private List<AllocationRequest> requests = [];
+    private List<RebalanceSuggestion> rebalancing = [];
+    private readonly Dictionary<string, int> moveQuantities = [];
     private List<Department> departments = [];
     private List<InventoryItem> items = [];
     private readonly Dictionary<int, int> quantities = [];
@@ -98,12 +133,13 @@
     private string? newReason;
 
     protected override string[] StaffRoles => [Roles.Pharmacist, Roles.HospitalAdmin];
-    protected override RealtimeEventType[] LiveEvents => [RealtimeEventType.AllocationRequestChanged];
+    protected override RealtimeEventType[] LiveEvents => [RealtimeEventType.AllocationRequestChanged, RealtimeEventType.StockChanged];
 
     protected override async Task LoadAsync()
     {
         canReview = await Access.HasHospitalAccessAsync(HospitalId, Roles.Pharmacist);
         requests = await Allocations.ListAsync(HospitalId, showAll);
+        rebalancing = await Stock.GetRebalancingAsync(HospitalId);
         departments = await Organisation.ListDepartmentsAsync(HospitalId);
         items = await Catalog.ListAsync();
     }
@@ -121,6 +157,16 @@
 
     private async Task RejectAsync(AllocationRequest r) => await ActAsync(
         () => Allocations.RejectAsync(HospitalId, r.Id, notes.GetValueOrDefault(r.Id) ?? ""), "Request rejected.");
+
+    private static string Key(RebalanceSuggestion r) => $"{r.ItemId}:{r.Move.FromLocationId}:{r.Move.ToLocationId}";
+
+    private async Task RebalanceAsync(RebalanceSuggestion r)
+    {
+        var quantity = moveQuantities.GetValueOrDefault(Key(r), r.Move.Quantity);
+        await ActAsync(() => Stock.RebalanceAsync(HospitalId, r.Move.FromLocationId, r.Move.ToLocationId, r.ItemId,
+            quantity, r.Move.Quantity), "Stock moved.");
+        moveQuantities.Remove(Key(r));
+    }
 
     private async Task CreateAsync()
     {

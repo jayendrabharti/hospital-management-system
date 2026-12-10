@@ -71,6 +71,13 @@ public sealed record ItemUsage(
     public double? Turnover => OnHand == 0 ? null : (double)ConsumedLast30Days / OnHand;
 }
 
+public enum BottleneckKind { DemandOverCapacity, DoctorFullyBooked, RisingWaits, FrequentNoShows, UnderusedSessions, StockRisk }
+
+/// <param name="Area">The department, or "Pharmacy"; never a person.</param>
+/// <param name="NamesPerson">True when <paramref name="Finding"/> names a doctor, so it stays on this server.</param>
+public sealed record Bottleneck(
+    BottleneckKind Kind, AlertSeverity Severity, string Area, string Finding, string Suggestion, bool NamesPerson = false);
+
 public sealed record HospitalInsights(
     string HospitalName,
     int AppointmentsLast30Days,
@@ -84,7 +91,8 @@ public sealed record HospitalInsights(
     IReadOnlyList<WeeklyPoint> Weekly,
     IReadOnlyList<DoctorUtilisation> Doctors,
     IReadOnlyList<DepartmentDemand> Departments,
-    IReadOnlyList<ItemUsage> Items);
+    IReadOnlyList<ItemUsage> Items,
+    IReadOnlyList<Bottleneck> Bottlenecks);
 
 public interface IInsightsAggregator
 {

@@ -29,6 +29,7 @@ public class QueueService(
     TimeProvider clock)
 {
     private static readonly string[] FrontDesk = [Roles.Receptionist, Roles.HospitalAdmin];
+    private const int TypicalDelayDays = 90;
 
     public async Task<DayBoard> GetBoardAsync(int hospitalId, DateOnly? date = null)
     {
@@ -69,6 +70,56 @@ public class QueueService(
                         && a.Status != AppointmentStatus.Rescheduled && a.Status != AppointmentStatus.Cancelled)
             .OrderBy(a => a.StartUtc).ToView().ToListAsync();
         return nearby.Where(a => IsToday(a, now) || a.Status == AppointmentStatus.InProgress).ToList();
+    }
+
+    /// <summary>
+    /// For the signed-in patient's visits today: how many people are ahead on the same list, how late the
+    /// doctor is running, and roughly when they will be seen. Other patients appear only as a count.
+    /// </summary>
+    public async Task<Dictionary<int, QueuePosition>> GetMyQueueStatusAsync()
+    {
+        if (await access.FindPatientIdAsync() is not { } patientId) return [];
+        var now = clock.GetUtcNow().UtcDateTime;
+        await using var db = await dbFactory.CreateAsync();
+        var mine = (await db.Appointments.AsNoTracking()
+                .Where(a => a.PatientId == patientId && a.StartUtc >= now.AddHours(-12) && a.StartUtc < now.AddHours(36)
+                            && (a.Status == AppointmentStatus.Confirmed || a.Status == AppointmentStatus.CheckedIn))
+                .Select(a => new { a.Id, a.AffiliationId, a.StartUtc, a.Affiliation.Hospital.TimeZoneId })
+                .ToListAsync())
+            .Where(a =>
+            {
+                var zone = HospitalTime.Zone(a.TimeZoneId);
+                return HospitalTime.LocalDate(a.StartUtc, zone) == HospitalTime.LocalDate(now, zone);
+            })
+            .ToList();
+        if (mine.Count == 0) return [];
+
+        var result = new Dictionary<int, QueuePosition>();
+        var since = now.AddDays(-TypicalDelayDays);
+        foreach (var list in mine.GroupBy(a => (a.AffiliationId, a.TimeZoneId)))
+        {
+            var zone = HospitalTime.Zone(list.Key.TimeZoneId);
+            var (dayStart, dayEnd) = HospitalTime.UtcRange(
+                HospitalTime.LocalDate(now, zone), HospitalTime.LocalDate(now, zone), zone);
+            var day = await db.Appointments.AsNoTracking()
+                .Where(a => a.AffiliationId == list.Key.AffiliationId && a.StartUtc >= dayStart && a.StartUtc < dayEnd
+                            && a.Status != AppointmentStatus.Rescheduled && a.Status != AppointmentStatus.Cancelled)
+                .Select(a => new QueueVisit(a.Id, a.StartUtc, a.SeatNo, a.Status, a.StartedAtUtc))
+                .ToListAsync();
+            var typical = await db.Appointments.AsNoTracking()
+                .Where(a => a.AffiliationId == list.Key.AffiliationId && a.StartedAtUtc != null
+                            && a.StartUtc >= since && a.StartUtc < dayStart)
+                .Select(a => new { a.StartUtc, a.StartedAtUtc }).ToListAsync();
+            double? typicalDelay = typical.Count == 0
+                ? null
+                : typical.Average(a => Math.Max(0, (a.StartedAtUtc!.Value - a.StartUtc).TotalMinutes));
+
+            foreach (var appointment in list)
+                if (QueueRules.Position(day, appointment.Id, now, typicalDelay) is { } position)
+                    result[appointment.Id] = position;
+        }
+
+        return result;
     }
 
     /// <summary>Items the visit's department keeps, for logging what was used.</summary>

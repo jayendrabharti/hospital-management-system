@@ -265,6 +265,39 @@ public class StockService(
             toLocationId, user.UserId, null);
     }
 
+    /// <summary>Suggested moves between departments to even out stock and use expiring batches in time.</summary>
+    public async Task<List<RebalanceSuggestion>> GetRebalancingAsync(int hospitalId)
+    {
+        await access.RequireHospitalAsync(hospitalId, Viewers);
+        return await monitor.PlanRebalancingAsync(hospitalId);
+    }
+
+    /// <summary>
+    /// Carries out a rebalancing move, possibly with a quantity the pharmacist changed. Both locations must be
+    /// departments: this is for evening out, not for drawing on the central pharmacy.
+    /// </summary>
+    public async Task<Result> RebalanceAsync(
+        int hospitalId, int fromLocationId, int toLocationId, int itemId, int quantity, int? suggestedQuantity)
+    {
+        var user = await access.RequireHospitalAsync(hospitalId, Roles.Pharmacist);
+        await using (var db = await dbFactory.CreateAsync())
+        {
+            var departments = await db.StockLocations.CountAsync(l => (l.Id == fromLocationId || l.Id == toLocationId)
+                && l.HospitalId == hospitalId && l.Type == StockLocationType.Department);
+            if (departments != 2 || fromLocationId == toLocationId) return Result.Fail("Choose two departments of this hospital.");
+        }
+
+        var moved = await MoveAsync(hospitalId, fromLocationId, itemId, quantity, StockMovementType.Transfer,
+            toLocationId, user.UserId, "Rebalancing between departments");
+        if (!moved.Succeeded) return moved;
+
+        var action = suggestedQuantity is null ? "Stock rebalanced"
+            : suggestedQuantity == quantity ? "Rebalancing suggestion accepted" : "Rebalancing suggestion overridden";
+        await audit.RecordAsync(action, nameof(StockLocation), toLocationId, hospitalId,
+            suggestedQuantity is null ? $"{quantity} units" : $"Suggested {suggestedQuantity}, moved {quantity}");
+        return moved;
+    }
+
     public async Task<Result> ConsumeAsync(int hospitalId, int locationId, int itemId, int quantity, string? note)
     {
         var user = await access.RequireHospitalAsync(hospitalId, Roles.Pharmacist);

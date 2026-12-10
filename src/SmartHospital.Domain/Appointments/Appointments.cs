@@ -57,8 +57,10 @@ public class Appointment : Entity
     public int? RescheduledFromId { get; set; }
     /// <summary>Set when a schedule change means the doctor can no longer keep this time.</summary>
     public bool NeedsReschedule { get; set; }
+    /// <summary>When the day-before reminder went out; null until then.</summary>
+    public DateTime? ReminderSentAtUtc { get; set; }
     /// <summary>Optimistic concurrency token so one appointment cannot be changed twice at once.</summary>
-    public byte[] RowVersion { get; set; } = [];
+    public uint RowVersion { get; set; }
 
     public Rating? Rating { get; set; }
     public List<AppointmentStatusHistory> History { get; set; } = [];

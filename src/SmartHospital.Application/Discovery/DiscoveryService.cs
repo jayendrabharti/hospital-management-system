@@ -84,9 +84,9 @@ public class DiscoveryService(IAppDbContextFactory dbFactory, AvailabilityServic
         if (criteria.MaxFee is { } fee and > 0) query = query.Where(a => a.ConsultationFee <= fee);
         if (!string.IsNullOrWhiteSpace(criteria.Text))
         {
-            var text = criteria.Text.Trim();
-            query = query.Where(a => a.Doctor.FullName.Contains(text) || a.Doctor.Specialization.Contains(text)
-                                     || a.Department.Name.Contains(text) || a.Hospital.Name.Contains(text));
+            var text = criteria.Text.Trim().ToLower(); // PostgreSQL compares text case-sensitively
+            query = query.Where(a => a.Doctor.FullName.ToLower().Contains(text) || a.Doctor.Specialization.ToLower().Contains(text)
+                                     || a.Department.Name.ToLower().Contains(text) || a.Hospital.Name.ToLower().Contains(text));
         }
 
         var cards = await CardsAsync(db, await query.OrderByDescending(a => a.Doctor.AvgRating).ThenBy(a => a.Id).Take(200).ToListAsync(), criteria.From, criteria.To);
@@ -163,9 +163,10 @@ public class DiscoveryService(IAppDbContextFactory dbFactory, AvailabilityServic
         IAppDbContext db, List<DoctorAffiliation> affiliations, DateOnly? from, DateOnly? to)
     {
         if (affiliations.Count == 0) return [];
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
-        var start = from ?? today;
-        var end = to ?? start.AddDays(DefaultLookAheadDays);
+        var utcToday = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        // A day early so hospitals west of UTC keep this evening's slots; past times are dropped anyway.
+        var start = from ?? utcToday.AddDays(-1);
+        var end = to ?? utcToday.AddDays(DefaultLookAheadDays);
         var slots = await availability.GetSlotsAsync(affiliations.Select(a => a.Id).ToList(), start, end);
         var waits = await WaitsAsync(db, affiliations.Select(a => a.HospitalId).Distinct().ToList());
 

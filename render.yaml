@@ -1,0 +1,25 @@
+# Render Blueprint: New + > Blueprint, pick this repo. One Docker web service; PostgreSQL runs inside it.
+services:
+  - type: web
+    name: smart-hospital
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter   # PostgreSQL and the app share the instance's memory; free (512 MB) may be too tight
+    healthCheckPath: /
+    envVars:
+      # Demo data is rebuilt on every start because the container has no persistent disk.
+      - key: Seed__Demo
+        value: "true"
+      - key: Database__MigrateOnStartup
+        value: "true"
+      # Time zone the demo hospitals work in (IANA id). Appointment times are shown in it.
+      - key: Seed__TimeZoneId
+        value: Asia/Kolkata
+      # Optional: enables the Claude-written narrative on the admin Insights page.
+      - key: Ai__Claude__ApiKey
+        sync: false
+      # Optional: first platform administrator, in addition to the demo accounts.
+      - key: Bootstrap__PlatformAdminEmail
+        sync: false
+      - key: Bootstrap__PlatformAdminPassword
+        sync: false

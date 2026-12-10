@@ -79,10 +79,11 @@ public class PatientService(IAppDbContextFactory dbFactory, AccessGuard access, 
         term = term.Trim();
         if (term.Length < 2) return [];
 
+        var lowered = term.ToLower(); // PostgreSQL compares text case-sensitively
         await using var db = await dbFactory.CreateAsync();
         return await db.Patients.AsNoTracking()
-            .Where(p => p.Phone == term || p.Email == term
-                        || ((p.FullName.Contains(term) || p.Phone.Contains(term))
+            .Where(p => p.Phone == term || p.Email!.ToLower() == lowered
+                        || ((p.FullName.ToLower().Contains(lowered) || p.Phone.Contains(term))
                             && (p.RegisteredByHospitalId == hospitalId
                                 || db.Appointments.Any(a => a.PatientId == p.Id && a.Affiliation.HospitalId == hospitalId))))
             .OrderBy(p => p.FullName).Take(20).ToListAsync();

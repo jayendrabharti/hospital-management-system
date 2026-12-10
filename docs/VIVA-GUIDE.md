@@ -34,7 +34,7 @@ hospitals, about 40,000 demo appointments.
 | **MudBlazor** | 9.14.0 | Ready-made UI components (tables, dialogs, forms, navigation) | Consistent Material look, accessible, fast to build with |
 | **Blazor-ApexCharts** | 8.0.0 | Charts (forecast, weekly trends) | Wraps ApexCharts; supports range areas, lines, bars |
 | **Entity Framework Core** | 10.0.14 | Talking to the database from C# objects (ORM) | Standard .NET ORM; migrations; LINQ queries |
-| **SQL Server LocalDB** | MSSQLLocalDB | The database | Free, zero-setup on Windows, same engine as production SQL Server |
+| **PostgreSQL** | 17 | The database | Free, open source, runs the same locally, in Docker and on Render |
 | **ASP.NET Core Identity** | 10 | Users, passwords, roles, sign-in cookie | Secure, well-tested; hashes passwords for us |
 | **FluentValidation** | 12.2.0 | Checking input (names, emails, ranges) with readable rules | Keeps validation out of pages and entities |
 | **ML.NET + ML.NET TimeSeries** | 6.0.0 | Forecasting and spike detection (SSA) | Microsoft's own ML library, runs offline in C#, no Python needed |
@@ -111,7 +111,7 @@ it does not rely on colour alone.
   Each service call creates a short-lived context from `IAppDbContextFactory`.
 * **`AsNoTracking`** for read-only queries (faster). **`Include`** to load related rows. **Split queries** to avoid a
   huge join. **`ExecuteUpdate`** for one-statement updates (rating averages).
-* **UTC converter:** SQL Server forgets whether a date is UTC, so a value converter marks every stored date as UTC.
+* **UTC converter:** a value converter marks every stored date as UTC, because PostgreSQL `timestamptz` refuses dates of unknown kind.
 * **Delete behaviour:** relations default to "restrict", so deleting something never silently deletes records; only
   child rows (status history, weekly sessions, exceptions) are removed with their parent.
 * **Indexes that carry rules**, see 3.7.
@@ -172,6 +172,11 @@ Cancelled, Rescheduled and NoShow **release the seat** (`IsActive` becomes false
   check runs at a time, and unique indexes (one open system suggestion per department and item; one open alert per
   condition) prevent duplicates even if two checks collide. A person's rejection is respected for a day.
 
+**Rebalancing between departments** (`Rebalancer.Plan`): for each item, departments above what they need, or holding
+stock that will expire before they use it (`StockMath.ExpiryOutlook`, the same calculation the expiry alerts use), give to
+departments below target. Expiring stock goes first because it is wasted otherwise; ordinary surplus moves only for the
+part the central pharmacy cannot cover. The pharmacist presses Transfer.
+
 ### 3.11 Live updates
 * `IRealtimeBus` (publish/subscribe) in `Infrastructure/Services/RuntimeServices.cs`. Services publish events to
   **topics** such as `hospital:1`, `doctor:3`, `user:<id>`.
@@ -184,6 +189,21 @@ Cancelled, Rescheduled and NoShow **release the seat** (`IsActive` becomes false
 ### 3.12 Background work
 `Infrastructure/Services/ForecastJob.cs` is a `BackgroundService` with a `PeriodicTimer`. It wakes hourly, and if no
 forecast has been produced today it runs all forecasts, spike checks and stock checks. It also runs once after seeding.
+
+`Infrastructure/Services/ReminderJob.cs` wakes every 10 minutes, sends day-before reminders and closes waitlist entries
+whose dates have passed. Both steps are safe to repeat: a reminder is claimed with a conditional database update
+(`WHERE ReminderSentAtUtc IS NULL`) before it is sent.
+
+### 3.12a Waitlist, reminders and the queue estimate
+* **Reminders** reduce no-shows (the brief's "missed appointments"). One per visit, about 24 hours ahead, not for visits
+  booked less than a day ahead.
+* **Waitlist** (`Application/Appointments/WaitlistService.cs`): patients wait for a doctor between two dates. Anything
+  that frees a place calls `OfferOpeningsAsync`: free places are matched to the longest-waiting patients, one each,
+  skipping clashes, never repeating an offer, and holding an offer from the rest of the list for two hours. It is a
+  message, not a reservation: the patient still books.
+* **Queue estimate** (`Domain/Appointments/Waitlist.cs`, `QueueRules`): on the day, people ahead on the same list, how
+  late the doctor runs (live, or the 90-day usual), and an expected time that is never in the past. Other patients are
+  only counted, never named.
 
 ### 3.13 Validation and results
 * **FluentValidation** rules, for example "email must be valid", "slot length 5 to 120 minutes".
@@ -251,6 +271,11 @@ labelled data to train on; weights are tunable. A learned ranking model is liste
   renderer that **encodes everything as text** (`DigestView.razor`), so model output can never inject HTML or scripts.
   Without an API key a "null" narrator is registered and the button is disabled.
 * *Privacy by design:* no names, ids or patient data leave the server, only totals and rates.
+* **Bottlenecks** (`AI/Insights/BottleneckDetector.cs`): plain thresholds turn the figures into named problems with a
+  next step. Demand at 90% or more of the next 14 days' places, a doctor 90% booked for the next week, waits up 25% to
+  10 minutes or more, no-shows at 12% or more, doctors under 30% used, and open stock-out alerts. It is a pure function,
+  unit-tested with hand-made inputs. Findings that name a doctor are marked and only their kind and department go to the
+  digest.
 
 ### 3.18 Audit trail and guardrails
 `AuditLog` records significant actions: hospital approvals, staff changes, stock wastage and counts, alert handling,
@@ -262,12 +287,12 @@ a suggestion; no allocation or clinical decision is automated. This mirrors the 
 today. Full description in [DEMO-DATA.md](DEMO-DATA.md).
 
 ### 3.20 Testing strategy
-* **Unit tests (54)** target the pure logic and AI components, with no database.
+* **Unit tests (68)** target the pure logic and AI components, with no database.
 * **bUnit component tests** render Blazor components in memory, for example checking that model-written text is never
   treated as HTML.
 * **Claude tests** run the real client against a tiny local web server posing as the API, so the request body, headers,
   refusal handling and error handling are checked with no key and no cost.
-* **Integration tests (25)** start the real application (`WebApplicationFactory`) on a fresh, throwaway LocalDB database
+* **Integration tests (30)** start the real application (`WebApplicationFactory`) on a fresh, throwaway PostgreSQL database
   with a **fake clock** and a **fake signed-in user** swapped in through DI. They test the behaviours that matter: races,
   permissions, whole workflows.
 * The tests found real behaviour to protect (for example the approval gate was added and then covered by a test).
@@ -324,8 +349,8 @@ stays on the server, no separate API project. Trade-off: needs a live connection
 **Q7. What is SignalR / a circuit?** SignalR is the persistent two-way connection; the circuit is the server-side
 session for one browser tab that keeps component state.
 
-**Q8. Why SQL Server and EF Core?** Strong transactions and unique indexes, which our booking rules rely on; EF Core gives
-migrations and type-safe queries. LocalDB needs no installation work on Windows.
+**Q8. Why PostgreSQL and EF Core?** Strong transactions and unique indexes, which our booking rules rely on; EF Core gives
+migrations and type-safe queries. PostgreSQL is free and runs in one Docker container next to the app on Render.
 
 **Q9. What is the layered (clean) architecture and why?** Domain at the centre with no dependencies, Application around it,
 Infrastructure and UI outside. It makes the rules testable and lets us change database or UI without changing the rules.
@@ -429,24 +454,43 @@ creates plain elements from encoded text. A component test checks `<script>` is 
 **Q40. What is validated and where?** FluentValidation for inputs, domain rules in entities and services, database constraints
 as the final guard.
 
-**Q41. What testing did you do?** 54 unit tests, 25 integration tests on the real app with a throwaway database, plus a
+**Q41. What testing did you do?** 68 unit tests, 30 integration tests on the real app with a throwaway database, plus a
 scripted browser walk of every page and the full demo story.
 
 **Q42. What bugs did testing find?** (a) The first demo data had too few patients, so some doctors got almost no bookings; fixed
 and noticed on the utilisation table. (b) The forecast overlay revealed SSA overshooting, which led to the measured
 champion-versus-challenger approach. (c) A forecast on a spiked series showed 135% error, so the demo default now points
-at a normal series. (d) We found and closed an account-creation risk for unapproved hospitals.
+at a normal series. (d) We found and closed an account-creation risk for unapproved hospitals. (e) A test with a
+hospital in Los Angeles showed that at 4 pm local time, after midnight UTC, search said the next free time was tomorrow
+even though 4:30 pm was open: "today" was taken from the UTC date. Fixed, and the test now guards it.
 
 ### Limits and future work
 **Q43. What are the limitations?** No email confirmation or mail provider; live updates assume one server instance; demo data is
 synthetic and simpler than reality; digest not tested live; forecasts on real data need tuning.
 
-**Q44. What would you add next?** Waitlist auto-fill when someone cancels, 24-hour reminders, suggestions to move near-expiry
-stock between hospitals, a learned ranking model from accepted suggestions, a Dockerfile, email confirmation, and a
+**Q44. What would you add next?** Suggestions to move near-expiry stock between hospitals (it works between departments
+today), SMS reminders, a learned ranking model from accepted suggestions, a Dockerfile, email confirmation, and a
 backplane for scaling out.
 
+**Q44a. How does the project reduce missed appointments and waiting?** A reminder a day ahead asks people to cancel if
+they cannot come; the freed place is offered to the waitlist, longest waiting first; slot suggestions favour quieter
+sessions; and on the day patients see how many are ahead and when they will likely be seen, so they need not arrive
+early and sit.
+
+**Q44b. Why doesn't the waitlist book the place automatically?** People decide: booking someone who may no longer want
+the time would turn a cancellation into a no-show. The offer goes to one person per place and is held from the rest of
+the list for two hours, but anyone can still book it, so the place is not left empty.
+
+**Q44c. How does the system deal with "uneven distribution" of ointments?** Rebalancing compares departments of a hospital.
+Stock one department will not use before it expires goes to one that is short; plain surplus moves only when the central
+pharmacy cannot cover the gap. A pharmacist confirms each transfer, and it is audited.
+
+**Q44d. How are bottlenecks identified?** Thresholds over the next 14 days' capacity against forecast and booked demand,
+and over the last 30 days' waits, no-shows and utilisation, plus open stock alerts. Each finding has a suggested step.
+We chose thresholds over a model so every finding can be explained.
+
 **Q45. How would it scale?** Add a SignalR backplane (Redis) or broker in place of the in-memory bus, run several instances
-behind a load balancer, move the database to a full SQL Server or cloud database, and add caching for search.
+behind a load balancer, move the database to a managed PostgreSQL service, and add caching for search.
 
 **Q46. How would you handle real patient data?** Turn on email confirmation and two-factor, encrypt at rest, add data-retention
 rules and access logging for reads, security review, and legal compliance for your region.

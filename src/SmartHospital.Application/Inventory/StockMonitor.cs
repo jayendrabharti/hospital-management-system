@@ -9,6 +9,8 @@ using SmartHospital.Domain.Scheduling;
 
 namespace SmartHospital.Application.Inventory;
 
+public sealed record RebalanceSuggestion(int ItemId, string ItemName, string Unit, RebalanceMove Move);
+
 /// <summary>
 /// Compares stock with what departments are expected to need, keeps alerts current and drafts
 /// allocation suggestions. It never moves stock: a pharmacist decides.
@@ -65,31 +67,9 @@ public class StockMonitor(
         try
         {
             await using var db = await dbFactory.CreateAsync();
-            var timeZoneId = await db.Hospitals.Where(h => h.Id == hospitalId).Select(h => h.TimeZoneId).SingleAsync();
-            var now = clock.GetUtcNow().UtcDateTime;
-            var today = HospitalTime.LocalDate(now, HospitalTime.Zone(timeZoneId));
-
-            var allPolicies = await db.ItemPolicies.AsNoTracking().Include(p => p.Item).Include(p => p.Department)
-                .Where(p => p.Department.HospitalId == hospitalId).ToListAsync();
-            var policies = allPolicies.Where(p => departmentId == null || p.DepartmentId == departmentId).ToList();
-            if (policies.Count == 0) return;
-
+            if (await LoadStateAsync(db, hospitalId, departmentId) is not { } state) return;
+            var (today, now, allPolicies, policies, locations, central, _, _, _) = state;
             var itemIds = policies.Select(p => p.ItemId).Distinct().ToList();
-            var locations = await db.StockLocations.AsNoTracking().Where(l => l.HospitalId == hospitalId).ToListAsync();
-            var central = locations.First(l => l.Type == StockLocationType.CentralPharmacy);
-            var batches = await db.StockBatches.AsNoTracking()
-                .Where(b => b.Location.HospitalId == hospitalId && itemIds.Contains(b.ItemId) && b.QuantityOnHand > 0)
-                .ToListAsync();
-            var rates = await DailyUseAsync(db, hospitalId, allPolicies.Where(p => itemIds.Contains(p.ItemId)).ToList(),
-                locations, today, now);
-
-            var upcoming = await db.Appointments.AsNoTracking()
-                .Where(a => a.Affiliation.HospitalId == hospitalId
-                            && (a.Status == AppointmentStatus.Confirmed || a.Status == AppointmentStatus.CheckedIn)
-                            && a.StartUtc >= now && a.StartUtc < now.AddDays(NeedHorizonDays))
-                .GroupBy(a => a.Affiliation.DepartmentId)
-                .Select(g => new { DepartmentId = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(x => x.DepartmentId, x => x.Count);
 
             var found = new List<(int LocationId, int ItemId, AlertCandidate Alert)>();
             var evaluated = new List<(int LocationId, int ItemId)>();
@@ -100,16 +80,14 @@ public class StockMonitor(
                 if (location is null) continue;
                 evaluated.Add((location.Id, policy.ItemId));
 
-                var here = batches.Where(b => b.LocationId == location.Id && b.ItemId == policy.ItemId).ToList();
-                var usable = here.Where(b => !b.IsExpired(today)).Sum(b => b.QuantityOnHand);
-                var daily = rates.GetValueOrDefault((policy.DepartmentId, policy.ItemId));
+                var here = state.BatchesAt(location.Id, policy.ItemId);
+                var usable = state.Usable(location.Id, policy.ItemId);
+                var daily = state.DailyUse(policy);
                 var candidates = AlertRules.Evaluate(
                     Snapshot(policy.Item.Name, location.Name, usable, policy.MinLevel, policy.ParLevel,
                         policy.LeadTimeDays, daily, here), today).ToList();
 
-                var need = StockMath.ProjectedNeed(
-                    upcoming.GetValueOrDefault(policy.DepartmentId) * policy.ExpectedUsePerAppointment,
-                    daily * NeedHorizonDays);
+                var need = state.Need(policy);
                 var reorder = StockMath.SuggestedReorder(policy.ParLevel, usable, daily * policy.LeadTimeDays);
                 var wanted = Math.Max(reorder, need - usable);
 
@@ -131,9 +109,9 @@ public class StockMonitor(
             foreach (var itemId in itemIds)
             {
                 var forItem = allPolicies.Where(p => p.ItemId == itemId).ToList();
-                var here = batches.Where(b => b.LocationId == central.Id && b.ItemId == itemId).ToList();
-                var usable = here.Where(b => !b.IsExpired(today)).Sum(b => b.QuantityOnHand);
-                var daily = forItem.Sum(p => rates.GetValueOrDefault((p.DepartmentId, itemId)));
+                var here = state.BatchesAt(central.Id, itemId);
+                var usable = state.Usable(central.Id, itemId);
+                var daily = forItem.Sum(state.DailyUse);
                 var minimum = forItem.Sum(p => p.MinLevel);
                 evaluated.Add((central.Id, itemId));
                 found.AddRange(AlertRules.Evaluate(
@@ -203,6 +181,96 @@ public class StockMonitor(
             await notifier.SendToHospitalRoleAsync(hospitalId, Roles.Pharmacist, new Notice(NotificationType.Inventory,
                 "Critical stock alert", string.Join(" ", newCritical.Take(3)), "/pharmacy/alerts"));
         }
+    }
+
+    /// <summary>
+    /// Moves between departments that even out stock of each item: expiring stock to where it will be
+    /// used, and surplus to a department the central pharmacy cannot cover. Advice only.
+    /// </summary>
+    internal async Task<List<RebalanceSuggestion>> PlanRebalancingAsync(int hospitalId)
+    {
+        await using var db = await dbFactory.CreateAsync();
+        if (await LoadStateAsync(db, hospitalId, null) is not { } state) return [];
+
+        var suggestions = new List<RebalanceSuggestion>();
+        foreach (var item in state.Policies.GroupBy(p => p.ItemId))
+        {
+            var positions = new List<DepartmentStockPosition>();
+            foreach (var policy in item)
+            {
+                if (state.Locations.FirstOrDefault(l => l.DepartmentId == policy.DepartmentId) is not { } location) continue;
+                var batches = state.BatchesAt(location.Id, policy.ItemId)
+                    .Select(b => new BatchSnapshot(b.Id, b.BatchNo, b.ExpiryDate, b.QuantityOnHand));
+                positions.Add(new DepartmentStockPosition(location.Id, location.Name,
+                    state.Usable(location.Id, policy.ItemId), Math.Max(policy.ParLevel, state.Need(policy)),
+                    StockMath.UnitsAtRiskOfExpiry(batches, state.DailyUse(policy), state.Today, AlertRules.ExpiryWindowDays)));
+            }
+
+            if (positions.Count < 2) continue;
+            var first = item.First().Item;
+            suggestions.AddRange(Rebalancer.Plan(positions, state.Usable(state.Central.Id, item.Key))
+                .Select(m => new RebalanceSuggestion(item.Key, first.Name, first.Unit, m)));
+        }
+
+        return suggestions.OrderBy(s => s.Move.Reason).ThenByDescending(s => s.Move.Quantity).ToList();
+    }
+
+    private sealed record StockState(
+        DateOnly Today,
+        DateTime Now,
+        List<DepartmentItemPolicy> AllPolicies,
+        List<DepartmentItemPolicy> Policies,
+        List<StockLocation> Locations,
+        StockLocation Central,
+        List<StockBatch> Batches,
+        Dictionary<(int DepartmentId, int ItemId), double> Rates,
+        Dictionary<int, int> UpcomingByDepartment)
+    {
+        public List<StockBatch> BatchesAt(int locationId, int itemId) =>
+            Batches.Where(b => b.LocationId == locationId && b.ItemId == itemId).ToList();
+
+        public int Usable(int locationId, int itemId) =>
+            Batches.Where(b => b.LocationId == locationId && b.ItemId == itemId && !b.IsExpired(Today))
+                .Sum(b => b.QuantityOnHand);
+
+        public double DailyUse(DepartmentItemPolicy policy) => Rates.GetValueOrDefault((policy.DepartmentId, policy.ItemId));
+
+        /// <summary>Expected need over the next week: booked visits or the forecast, whichever is larger.</summary>
+        public int Need(DepartmentItemPolicy policy) => StockMath.ProjectedNeed(
+            UpcomingByDepartment.GetValueOrDefault(policy.DepartmentId) * policy.ExpectedUsePerAppointment,
+            DailyUse(policy) * NeedHorizonDays);
+    }
+
+    /// <summary>Everything a stock check needs for one hospital, optionally narrowed to one department.</summary>
+    private async Task<StockState?> LoadStateAsync(IAppDbContext db, int hospitalId, int? departmentId)
+    {
+        var timeZoneId = await db.Hospitals.Where(h => h.Id == hospitalId).Select(h => h.TimeZoneId).SingleAsync();
+        var now = clock.GetUtcNow().UtcDateTime;
+        var today = HospitalTime.LocalDate(now, HospitalTime.Zone(timeZoneId));
+
+        var allPolicies = await db.ItemPolicies.AsNoTracking().Include(p => p.Item).Include(p => p.Department)
+            .Where(p => p.Department.HospitalId == hospitalId).ToListAsync();
+        var policies = allPolicies.Where(p => departmentId == null || p.DepartmentId == departmentId).ToList();
+        if (policies.Count == 0) return null;
+
+        var itemIds = policies.Select(p => p.ItemId).Distinct().ToList();
+        var locations = await db.StockLocations.AsNoTracking().Where(l => l.HospitalId == hospitalId).ToListAsync();
+        var central = locations.First(l => l.Type == StockLocationType.CentralPharmacy);
+        var batches = await db.StockBatches.AsNoTracking()
+            .Where(b => b.Location.HospitalId == hospitalId && itemIds.Contains(b.ItemId) && b.QuantityOnHand > 0)
+            .ToListAsync();
+        var rates = await DailyUseAsync(db, hospitalId, allPolicies.Where(p => itemIds.Contains(p.ItemId)).ToList(),
+            locations, today, now);
+
+        var upcoming = await db.Appointments.AsNoTracking()
+            .Where(a => a.Affiliation.HospitalId == hospitalId
+                        && (a.Status == AppointmentStatus.Confirmed || a.Status == AppointmentStatus.CheckedIn)
+                        && a.StartUtc >= now && a.StartUtc < now.AddDays(NeedHorizonDays))
+            .GroupBy(a => a.Affiliation.DepartmentId)
+            .Select(g => new { DepartmentId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.DepartmentId, x => x.Count);
+
+        return new StockState(today, now, allPolicies, policies, locations, central, batches, rates, upcoming);
     }
 
     /// <summary>
